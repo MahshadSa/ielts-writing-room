@@ -12,6 +12,7 @@ A private practice room for IELTS Academic Writing Task 1 and Task 2. Write unde
 | **Writing room** | Prompt panel (Cambridge book and test, starter bank, or other), chart photo upload, planning box, exam-style editor with spellcheck off, live word count with 150/250 warning, exam timer (20/40 min, locks at zero) or free timer, autosave |
 | **Mark and revise** | Copies a `MARK` prompt for Claude, reads the reply back, shows 4 criterion bands with evidence, overall half-band range and confidence, top 3 fixes highlighted in your text, study card (focus fix and what to look up) and Error Log rows to copy. Then revise into v2 and `RECHECK`: word diff, whether each fix landed, what still limits the band, whether the band moves |
 | **Library** | Every writing with versions and bands, filtered by task, type and topic |
+| **Resources** | Official links (band descriptors, British Council and IDP tests, familiarisation test, Write & Improve), Cambridge test order, and the contents of your Grammar, Vocabulary and Collocations books |
 | **Criteria** | Plain-language summary of bands 5 to 8 for the four criteria, linked to the [official band descriptors](https://ielts.org/cdn/ielts-downloadable-assets/ielts-guidance-and-support/ielts-guides/ielts-writing-band-descriptors.pdf) |
 | **Settings** | MARK rules, exam date, target band, GitHub saving, backup file |
 
@@ -23,7 +24,7 @@ Starter bank: 24 Task 2 prompts across the five essay types and 12 Task 1 prompt
 2. Choose the source. For a Cambridge book, type the book and test number and the prompt; for Task 1, add a phone photo of the chart.
 3. Plan, then write. Exam mode locks the editor when time runs out.
 4. **Finish and mark > Copy marking prompt.** Paste it into your IELTS Claude Project (attach the chart photo for Task 1). Copy Claude's whole reply, paste it back, press **Show marking**.
-5. Copy the Error Log rows into your Error Log. Read the study card.
+5. Copy the Error Log rows into your Error Log. Read the study card: it names exact units and pages in your Grammar, Vocabulary and Collocations books (Claude picks from their contents, so it never guesses), plus topic units for the prompt's subject.
 6. **Revise into v2**, edit, **Go to recheck**, and repeat the copy and paste with the `RECHECK` prompt.
 
 Scoring needs no API key: you paste to Claude yourself, so it runs on your Claude plan and follows your Project instructions.
@@ -90,6 +91,7 @@ npx http-server .
 | `app.js` | screens, timer, MARK and RECHECK prompts, reply parsing, highlights, diff |
 | `sync.js` | saving to GitHub through the Git Data API |
 | `bank.js` | starter prompts and chart data |
+| `books.js` | contents of Cambridge Grammar for IELTS, Cambridge Vocabulary for IELTS and English Collocations in Use (Intermediate), plus topic and task maps to units |
 | `docs/` | screenshots |
 
 ## Privacy notes

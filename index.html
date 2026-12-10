@@ -71,6 +71,7 @@ table.lib { width: 100%; border-collapse: collapse; } table.lib td, table.lib th
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--s900); color: #fff; padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
 .toast.show { opacity: 1; }
 .err { color: var(--bad); white-space: pre-wrap; }
+details.card summary { cursor: pointer; }
 .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
 .tabs button.on { background: var(--sage-l); border-color: var(--sage); color: var(--sage-d); font-weight: 600; }
 button.sync { font-size: 12px; padding: 4px 10px; border-radius: 99px; }
@@ -90,6 +91,7 @@ button.sync { white-space: nowrap; }
   <nav id="nav">
     <a href="#today" data-v="today">Today</a>
     <a href="#library" data-v="library">Library</a>
+    <a href="#resources" data-v="resources">Resources</a>
     <a href="#criteria" data-v="criteria">Criteria</a>
     <a href="#setup" data-v="setup">Settings</a>
   </nav>
@@ -98,6 +100,7 @@ button.sync { white-space: nowrap; }
 </header>
 <main id="app"></main>
 <div class="toast" id="toast"></div>
+<script src="books.js"></script>
 <script src="bank.js"></script>
 <script src="sync.js"></script>
 <script src="app.js"></script>

@@ -75,7 +75,7 @@ function route() {
   const [view, id] = (location.hash.slice(1) || "today").split("/");
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.v === view));
   const app = $("#app");
-  const views = { today: viewToday, write: viewWrite, mark: viewMark, library: viewLibrary, criteria: viewCriteria, setup: viewSettings };
+  const views = { today: viewToday, write: viewWrite, mark: viewMark, library: viewLibrary, resources: viewResources, criteria: viewCriteria, setup: viewSettings };
   (views[view] || viewToday)(app, id);
   window.scrollTo(0, 0);
 }
@@ -126,7 +126,7 @@ function viewToday(app) {
       ${drafts.length ? `<h3>Unfinished</h3>` + drafts.map(w => `<div><a href="#write/${w.id}">Task ${w.task}: ${esc((w.prompt || "Untitled").slice(0, 50))}...</a></div>`).join("") : ""}
     </div>
   </div>
-  ${withCard ? studyCardHtml(firstMark(withCard), withCard) : `<div class="card muted">Your latest study card appears here after your first marked writing.</div>`}`;
+  ${withCard ? studyCardHtml(firstMark(withCard), withCard, true) : `<div class="card muted">Your latest study card appears here after your first marked writing.</div>`}`;
   $("#s1").onclick = () => newWriting(1); $("#s2").onclick = () => newWriting(2);
 }
 function newWriting(task) {
@@ -232,9 +232,9 @@ function viewWrite(app, id) {
   function touch() { w.updatedAt = new Date().toISOString(); save(); $("#saved").textContent = "Saved " + new Date().toLocaleTimeString(); }
   function renderSrc() {
     const s = w.source; let h = "";
-    if (s === "cambridge") h = `<div class="row" style="gap:10px"><div class="field"><label>Book</label><input id="book" type="number" min="1" max="20" value="${esc(w.book)}" style="width:80px"></div><div class="field"><label>Test</label><input id="test" type="number" min="1" max="4" value="${esc(w.test)}" style="width:80px"></div></div>${task === 1 ? `<div class="muted small field">Take a phone photo of the chart and add it below. When you mark, attach the same photo in Claude.</div>` : ""}`;
+    if (s === "cambridge") h = `<div class="row" style="gap:10px"><div class="field"><label>Book</label><input id="book" type="number" min="1" max="20" value="${esc(w.book)}" placeholder="11-19" style="width:80px"></div><div class="field"><label>Test</label><input id="test" type="number" min="1" max="4" value="${esc(w.test)}" style="width:80px"></div></div>${task === 1 ? `<div class="muted small field">Take a phone photo of the chart and add it below. When you mark, attach the same photo in Claude.</div>` : ""}`;
     if (s === "bank") h = `<div class="field"><label>Pick a prompt</label><select id="bank" style="width:100%"><option value="">Choose</option>${bankList.map(b => `<option value="${b.id}">${esc((types[b.type] || b.type) + " / " + b.topic + ": " + b.text.slice(0, 60))}...</option>`).join("")}</select></div><div class="field"><button id="surprise" class="accent">Surprise me</button> <span class="muted small">avoids topics you used recently</span></div>`;
-    if (s === "other") h = `<div class="muted small field">Free official practice: <a href="https://takeielts.britishcouncil.org/take-ielts/prepare/free-ielts-english-practice-tests" target="_blank">British Council</a>, <a href="https://ielts.idp.com/prepare/article-free-ielts-practice-tests" target="_blank">IDP</a>.</div>`;
+    if (s === "other") h = `<div class="muted small field">Free official practice: <a href="https://takeielts.britishcouncil.org/prepare/free-practice-tests" target="_blank">British Council tests</a>, <a href="https://takeielts.britishcouncil.org/take-ielts/prepare/computer-delivered-ielts/familiarisation-test" target="_blank">computer familiarisation test</a>, <a href="https://ielts.idp.com/about/ielts-familiarisation-tests" target="_blank">IDP familiarisation</a>. More on the <a href="#resources">Resources</a> page.</div>`;
     $("#srcExtra").innerHTML = h;
     if ($("#book")) { $("#book").oninput = e => { w.book = e.target.value; touch(); }; $("#test").oninput = e => { w.test = e.target.value; touch(); }; }
     if ($("#bank")) { $("#bank").value = w.bankId; $("#bank").onchange = e => applyBank(e.target.value); $("#surprise").onclick = surprise; }
@@ -320,6 +320,30 @@ const DEFAULT_RULES = `MARK does five things:
 5. Error Log rows for any new error patterns, in the format Date | Skill | What I wrote | Better version | Pattern tag.
 General rules: mark strictly like a real examiner, don't inflate bands, and never rewrite my full essay.`;
 
+function bookContents() {
+  if (!window.BOOKS) return "";
+  const B = window.BOOKS;
+  return `MY BOOKS (contents, so you can name exact units instead of guessing)
+${B.grammar.title}: ${B.grammar.units.map(u => `${u[0]} ${u[1]} (${u[2]})`).join("; ")}
+${B.vocabulary.title}: ${B.vocabulary.units.map(u => `${u[0]} ${u[1]} (${u[2]})`).join("; ")}
+${B.collocations.title}: ${B.collocations.units.slice(5).map(u => `${u[0]} ${u[1]}`).join("; ")}
+Collins Writing for IELTS: name the task type only, no unit numbers.`;
+}
+function unitInfo(book, n) {
+  const b = window.BOOKS && window.BOOKS[book]; if (!b) return null;
+  const u = b.units.find(x => x[0] === Number(n)); if (!u) return null;
+  return { book: b.short, title: u[1], n: u[0], topics: u[2], page: u[3] };
+}
+function unitLine(book, n, why) {
+  const u = unitInfo(book, n); if (!u) return "";
+  return `<div class="small" style="margin-bottom:4px"><span class="pill sage">${esc(u.book)} ${u.n}</span> <b>${esc(u.title)}</b>${u.page ? ` <span class="muted">p. ${u.page}</span>` : ""}${why ? ` <span class="muted">(${esc(why)})</span>` : ""}</div>`;
+}
+function topicUnits(w) {
+  if (!w || !window.TOPIC_UNITS) return null;
+  const t = (w.topic || "").toLowerCase().trim(); if (!t) return null;
+  const key = Object.keys(TOPIC_UNITS).find(k => t === k) || Object.keys(TOPIC_UNITS).find(k => t.includes(k) || k.includes(t));
+  return key ? TOPIC_UNITS[key] : null;
+}
 function knownTags() {
   const t = new Set();
   S.writings.forEach(w => w.versions.forEach(v => ((v.mark && v.mark.parsed && v.mark.parsed.error_log) || []).forEach(r => r.tag && t.add(r.tag))));
@@ -345,6 +369,8 @@ MY ${w.task === 1 ? "REPORT" : "ESSAY"} (${words(v.text)} words${w.timedWords !=
 ${v.text}
 """
 
+${bookContents()}
+
 ${tags.length ? `Pattern tags already in my Error Log (only add rows for patterns not in this list, unless it is clearly the same pattern under a better tag): ${tags.join(", ")}\n\n` : ""}OUTPUT FORMAT
 Give the MARK result ONLY as one JSON code block, no other text, so my app can read it:
 \`\`\`json
@@ -356,14 +382,14 @@ ${crit.map(([c, n]) => `    {"code": "${c}", "name": "${n}", "band": 6.0, "evide
   "fixes": [
     {"n": 1, "criterion": "GRA", "quote": "the exact sentence from my text, copied character for character", "problem": "what's wrong", "rule": "the rule", "example": "at most one short better version, or empty"}
   ],
-  "focus": {"fix": "one focus fix for my next task", "look_up": "the grammar or vocabulary topic to look up", "books": "which Cambridge book (Grammar for IELTS or Vocabulary for IELTS) to look in, no unit numbers"},
+  "focus": {"fix": "one focus fix for my next task", "look_up": "the grammar or vocabulary topic to look up", "units": [{"book": "grammar | vocabulary | collocations", "unit": 11, "why": "a few words"}]},
   "error_log": [
     {"skill": "W${w.task}-GRA", "wrote": "what I wrote", "better": "better version", "tag": "pattern tag"}
   ]${extras ? `,
   "extras": {"topic": "the subject behind the prompt, to read about", "search_terms": ["3 to 5 search terms"], "vocabulary": [{"item": "topic word or collocation", "note": "meaning or correct use; say if I misused it"}]}` : ""}
 }
 \`\`\`
-JSON rules: exactly 3 fixes, ordered by band impact; bands are numbers in steps of 0.5; every "quote" must appear exactly in my text so the app can highlight it; error_log holds only new error patterns and can be empty${extras ? "; extras has 5 to 8 vocabulary items and does not change the marking" : ""}.`;
+JSON rules: exactly 3 fixes, ordered by band impact; focus.units has 1 to 3 units taken only from MY BOOKS above, matched to my top error (never a unit that is not listed); bands are numbers in steps of 0.5; every "quote" must appear exactly in my text so the app can highlight it; error_log holds only new error patterns and can be empty${extras ? "; extras has 5 to 8 vocabulary items and does not change the marking" : ""}.`;
 }
 
 function recheckPrompt(w, vi) {
@@ -444,15 +470,22 @@ function wordDiff(a, b) {
   while (i < n) out += `<del>${esc(A[i++])}</del>`; while (j < m) out += `<ins>${esc(B[j++])}</ins>`;
   return out;
 }
-function studyCardHtml(p, w) {
+function studyCardHtml(p, w, showFrom) {
   if (!p || !(p.focus || p.extras)) return "";
   const f = p.focus || {}, x = p.extras || {};
-  return `<div class="card"><h2>Study card ${w ? `<span class="muted small">from <a href="#mark/${w.id}">Task ${w.task}${w.topic ? ", " + esc(w.topic) : ""}</a></span>` : ""}</h2>
+  const fu = (f.units || []).map(u => unitLine(String(u.book || "").toLowerCase(), u.unit, u.why)).join("");
+  const tu = topicUnits(w), ku = w && window.TASK_UNITS && TASK_UNITS[w.task];
+  const topicHtml = tu ? [...(tu.vocabulary || []).map(n => unitLine("vocabulary", n)), ...(tu.collocations || []).map(n => unitLine("collocations", n))].join("") : "";
+  const taskHtml = ku ? [...ku.grammar.map(n => unitLine("grammar", n)), ...ku.vocabulary.map(n => unitLine("vocabulary", n))].join("") : "";
+  return `<div class="card"><h2>Study card ${w && showFrom ? `<span class="muted small">from <a href="#mark/${w.id}">Task ${w.task}${w.topic ? ", " + esc(w.topic) : ""}</a></span>` : ""}</h2>
     <div class="row">
       <div class="grow">${f.fix ? `<h3>Focus fix for your next task</h3><p><b>${esc(f.fix)}</b></p>` : ""}
         ${f.look_up ? `<h3>Look up</h3><p>${esc(f.look_up)}${f.books ? `<br><span class="muted small">${esc(f.books)}</span>` : ""}</p>` : ""}
+        ${fu ? `<div style="margin-bottom:12px">${fu}</div>` : ""}
         ${x.topic ? `<h3>Topic to read</h3><p>${esc(x.topic)}</p><p class="small">${(x.search_terms || []).map(t => `<span class="pill">${esc(t)}</span>`).join(" ")}</p>` : ""}</div>
-      ${(x.vocabulary || []).length ? `<div class="grow"><h3>Vocabulary</h3>${x.vocabulary.map(v => `<div class="small" style="margin-bottom:4px"><b>${esc(v.item)}</b>: ${esc(v.note)}</div>`).join("")}</div>` : ""}
+      <div class="grow">${(x.vocabulary || []).length ? `<h3>Vocabulary</h3>${x.vocabulary.map(v => `<div class="small" style="margin-bottom:4px"><b>${esc(v.item)}</b>: ${esc(v.note)}</div>`).join("")}` : ""}
+        ${topicHtml ? `<h3 style="margin-top:12px">Topic units${w.topic ? ": " + esc(w.topic) : ""}</h3>${topicHtml}` : ""}
+        ${taskHtml ? `<h3 style="margin-top:12px">Always useful for Task ${w.task}</h3>${taskHtml}` : ""}</div>
     </div></div>`;
 }
 function errorLogRows(rows, date) { return (rows || []).map(r => `| ${date} | ${r.skill || ""} | ${r.wrote || ""} | ${r.better || ""} | ${r.tag || ""} |`).join("\n"); }
@@ -503,7 +536,7 @@ function viewMark(app, id) {
   }
 
   const firstParsed = !isRecheck && parsed;
-  const below = firstParsed ? studyCardHtml(parsed) + `<div class="card"><h2>Error Log rows <span class="muted small">new patterns only</span></h2>
+  const below = firstParsed ? studyCardHtml(parsed, w) + `<div class="card"><h2>Error Log rows <span class="muted small">new patterns only</span></h2>
       <pre class="small" style="white-space:pre-wrap;background:var(--s50);padding:10px;border-radius:6px">| Date | Skill | What I wrote | Better version | Pattern tag |\n${esc(errorLogRows(parsed.error_log, dayKey(new Date(v.createdAt))))}</pre>
       <button id="cpLog">Copy as table rows</button> <button id="cpTsv">Copy for a spreadsheet</button></div>` : "";
 
@@ -581,6 +614,34 @@ function viewCriteria(app) {
   app.innerHTML = `<h1>Criteria at bands 5 to 8</h1>
   <p class="muted">Short summaries in plain words, for quick reference. The official wording is in the <a href="https://ielts.org/cdn/ielts-downloadable-assets/ielts-guidance-and-support/ielts-guides/ielts-writing-band-descriptors.pdf" target="_blank">IELTS Writing band descriptors (PDF)</a>. Each criterion is 25% of the band, and Task 2 counts twice as much as Task 1.</p>
   ${C.map(([n, rows]) => `<div class="card"><h2>${n}</h2>${rows.map(([b, t]) => `<div class="crit"><span class="band">${b}</span>${esc(t)}</div>`).join("")}</div>`).join("")}`;
+}
+
+// ---------- Resources ----------
+function viewResources(app) {
+  const B = window.BOOKS || {};
+  const links = [
+    ["Marking", [["IELTS Writing band descriptors (official PDF, May 2023)", "https://ielts.org/cdn/ielts-downloadable-assets/ielts-guidance-and-support/ielts-guides/ielts-writing-band-descriptors.pdf"]]],
+    ["Practice tests", [["British Council free practice tests", "https://takeielts.britishcouncil.org/prepare/free-practice-tests"],
+      ["Computer-delivered familiarisation test (real test screens, timed)", "https://takeielts.britishcouncil.org/take-ielts/prepare/computer-delivered-ielts/familiarisation-test"],
+      ["IDP familiarisation tests (untimed)", "https://ielts.idp.com/about/ielts-familiarisation-tests"],
+      ["British Council IELTS Ready (free sign-up, mocks)", "https://takeielts.britishcouncil.org/prepare/free-practice-tests"]]],
+    ["Second-opinion marker", [["Write & Improve, IELTS test zone (Cambridge)", "https://writeandimprove.com/exam-ielts"]]]
+  ];
+  const tableFor = (key, withPage) => { const b = B[key]; if (!b) return ""; return `<details class="card"><summary><b>${esc(b.title)}</b> <span class="muted small">${b.units.length} units</span></summary>
+    <table class="lib" style="margin-top:8px"><tr><th>Unit</th><th>Title</th><th>${key === "collocations" ? "Examples" : "Covers"}</th>${withPage ? "<th>Page</th>" : ""}${b.units[0][4] ? "<th>Test practice</th>" : ""}</tr>
+    ${b.units.map(u => `<tr><td>${u[0]}</td><td>${esc(u[1])}</td><td class="small">${esc(u[2])}</td>${withPage ? `<td>${u[3] || ""}</td>` : ""}${u[4] ? `<td class="small">${esc(u[4])}</td>` : ""}</tr>`).join("")}</table></details>`; };
+  app.innerHTML = `<h1>Resources</h1>
+  <div class="row">
+    <div class="card grow">${links.map(([h, ls]) => `<h3>${h}</h3><ul style="margin:0 0 12px;padding-left:18px">${ls.map(([t, u]) => `<li><a href="${u}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join("")}</ul>`).join("")}</div>
+    <div class="card grow"><h3>Cambridge IELTS test order</h3>
+      <ul style="margin:0 0 12px;padding-left:18px"><li>Weeks 1 to 4: books 11 to 14</li><li>Checkpoint Day (end of week 5): one test from book 18</li><li>Weeks 6 to 8: books 15 to 17</li><li>Weeks 9 to 10: books 18 and 19, kept unseen until then</li></ul>
+      <h3>How the books are used</h3>
+      <ul style="margin:0;padding-left:18px"><li><b>Collins Writing for IELTS:</b> technique, worked in order in weeks 2 to 5</li><li><b>Grammar, Vocabulary and Collocations:</b> a pharmacy, not a novel. Take the unit your study card names.</li></ul></div>
+  </div>
+  <h2 style="margin-top:8px">Book contents</h2>
+  <p class="muted small">The study card points to these units. Task 1 essentials: Grammar 11, 22, 25 and Vocabulary 23. Task 2 essentials: Grammar 21, 23, 24 and Vocabulary 24.</p>
+  ${tableFor("grammar", true)}${tableFor("vocabulary", false)}${tableFor("collocations", false)}
+  <div class="card muted small">Collins Writing for IELTS: send a photo of its contents page to add it here.</div>`;
 }
 
 // ---------- Settings ----------

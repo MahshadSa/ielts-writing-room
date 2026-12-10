@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 (2026-12-10)
+- Book contents (Grammar for IELTS, Vocabulary for IELTS, Collocations in Use) built in. The MARK prompt lists them, so the study card names exact units and pages.
+- Topic units and Task 1 / Task 2 essentials on every study card.
+- Resources page with official links and the Cambridge test order.
+
 ## 1.1.0 (2026-12-10)
 - Save writings, marks, settings and activity to a private GitHub repo (one commit per save, readable `essay.md` per writing).
 - Sync status pill and Settings section for connecting each device.
