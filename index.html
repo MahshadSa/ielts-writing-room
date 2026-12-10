@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IELTS Writing Room</title>
+<meta name="claude:search" content="A practice room for IELTS Academic Writing Task 1 and Task 2. Write under an exam timer, copy a marking prompt to Claude, paste the reply back to see criterion bands, top fixes highlighted in the text and a study card, then revise and recheck. Sage and slate look with a practice heatmap and an essay library.">
 <style>
 :root {
   --sage: #779970; --sage-d: #5e7d58; --sage-l: #e7efe5;
@@ -77,7 +78,10 @@ button.sync.ok { background: var(--sage-l); border-color: var(--sage-l); color: 
 button.sync.busy { background: #fef3c7; border-color: #fde68a; color: var(--warn); }
 button.sync.err { background: #fee2e2; border-color: #fecaca; color: var(--bad); }
 button.sync.off { color: var(--s500); }
-@media (max-width: 760px) { main { padding: 12px; } header { padding: 8px 12px; } }
+a { color: var(--sage-d); }
+button.sync { white-space: nowrap; }
+@media (max-width: 760px) { main { padding: 12px; } header { padding: 8px 12px; flex-wrap: wrap; gap: 6px 12px; } header nav a { padding: 6px 8px; } }
+@media (max-width: 600px) { header .brand { flex: 1 1 auto; } header nav { order: 3; width: 100%; } header > span[style] { display: none; } .grow { min-width: 0; flex-basis: 100%; } }
 </style>
 </head>
 <body>
@@ -87,7 +91,7 @@ button.sync.off { color: var(--s500); }
     <a href="#today" data-v="today">Today</a>
     <a href="#library" data-v="library">Library</a>
     <a href="#criteria" data-v="criteria">Criteria</a>
-    <a href="#settings" data-v="settings">Settings</a>
+    <a href="#setup" data-v="setup">Settings</a>
   </nav>
   <span style="flex:1"></span>
   <button id="syncStatus" class="sync off">Offline only</button>

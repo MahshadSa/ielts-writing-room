@@ -11,11 +11,20 @@ function idb() {
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
 }
+const MEM = {}; let noIdb = false;
 async function idbGet(key) {
+  if (noIdb) return MEM[key];
+  try { return await idbGet0(key); } catch (e) { noIdb = true; console.warn("IndexedDB unavailable, keeping data in memory", e); return MEM[key]; }
+}
+async function idbSet(key, val) {
+  if (noIdb) { MEM[key] = val; return; }
+  try { return await idbSet0(key, val); } catch (e) { noIdb = true; MEM[key] = val; }
+}
+async function idbGet0(key) {
   const db = await idb();
   return new Promise((res, rej) => { const t = db.transaction(STORE).objectStore(STORE).get(key); t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error); });
 }
-async function idbSet(key, val) {
+async function idbSet0(key, val) {
   const db = await idb();
   return new Promise((res, rej) => { const tx = db.transaction(STORE, "readwrite"); tx.objectStore(STORE).put(val, key); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
 }
@@ -31,6 +40,13 @@ function save(now) {
 }
 
 // ---------- helpers ----------
+// two-click confirm (browser confirm dialogs are blocked in some embeds)
+function armed(btn, label) {
+  if (btn.dataset.armed) return true;
+  const old = btn.textContent; btn.dataset.armed = "1"; btn.textContent = label;
+  setTimeout(() => { delete btn.dataset.armed; btn.textContent = old; }, 4000);
+  return false;
+}
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -59,7 +75,7 @@ function route() {
   const [view, id] = (location.hash.slice(1) || "today").split("/");
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.v === view));
   const app = $("#app");
-  const views = { today: viewToday, write: viewWrite, mark: viewMark, library: viewLibrary, criteria: viewCriteria, settings: viewSettings };
+  const views = { today: viewToday, write: viewWrite, mark: viewMark, library: viewLibrary, criteria: viewCriteria, setup: viewSettings };
   (views[view] || viewToday)(app, id);
   window.scrollTo(0, 0);
 }
@@ -284,7 +300,7 @@ function viewWrite(app, id) {
     ed.focus();
   };
   $("#done").onclick = () => { if (!ed.value.trim()) return toast("Write something first"); save(true); location.hash = "mark/" + w.id; };
-  $("#del").onclick = () => { if (confirm("Delete this writing and all its versions?")) { S.writings = S.writings.filter(x => x.id !== w.id); save(true); location.hash = "today"; } };
+  $("#del").onclick = e => { if (armed(e.currentTarget, "Click again to delete")) { S.writings = S.writings.filter(x => x.id !== w.id); save(true); location.hash = "today"; } };
   cleanup = () => { clearInterval(activeTick); clearInterval(tInt); if (pending > 0) { const m = pending / 60; S.activity[dayKey()] = (S.activity[dayKey()] || 0) + m; w.minutes = (w.minutes || 0) + m; } save(true); };
 }
 function shrinkImage(file) {
@@ -601,7 +617,6 @@ function viewSettings(app) {
   $("#imp").onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const d = JSON.parse(await f.text()); if (!d.writings || !d.activity) throw new Error("Not a backup file");
-      if (!confirm(`Replace current data (${S.writings.length} writings) with the backup (${d.writings.length} writings)?`)) return;
       S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); await save(true); applyTheme(); toast("Backup restored"); viewSettings(app);
     } catch (err) { toast("Import failed: " + err.message); }
   };
@@ -618,17 +633,17 @@ function viewSettings(app) {
     catch (e) { msg(e.message, true); }
   };
   $("#ghSync").onclick = async () => { msg("Syncing..."); const ok = await Sync.syncNow(); msg(ok ? "Synced." : "Sync failed. Check the token and repo.", !ok); };
-  $("#ghOff").onclick = async () => { if (!confirm("Disconnect this device? Your writings stay in this browser and in the repo.")) return; await Sync.setCfg({}); Sync.renderStatus(); viewSettings(app); };
+  $("#ghOff").onclick = async e => { if (!armed(e.currentTarget, "Click again to disconnect")) return; await Sync.setCfg({}); Sync.renderStatus(); viewSettings(app); };
 }
 function applyTheme() { document.documentElement.style.setProperty("--mauve", S.settings.mauve || "#9b7a95"); }
 
 // ---------- boot ----------
 window.addEventListener("hashchange", route);
 window.addEventListener("beforeunload", () => { if (cleanup) cleanup(); });
-idbGet("state").then(d => { if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); Sync.renderStatus(); if (Sync.connected()) Sync.syncNow(); })
+idbGet("state").then(d => { if (!d && window.DEMO_STATE) d = window.DEMO_STATE; if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); Sync.renderStatus(); if (Sync.connected()) Sync.syncNow(); })
   .catch(e => { $("#app").innerHTML = `<div class="card err">Could not open browser storage: ${esc(e.message)}</div>`; });
 window.__ielts = { get state() { return S; }, markPrompt, recheckPrompt, parseReply, idbGet, idbSet, save,
   refresh() { if (!/^#write\//.test(location.hash)) route(); } };
-document.getElementById("syncStatus").onclick = () => Sync.connected() ? Sync.syncNow() : (location.hash = "settings");
+document.getElementById("syncStatus").onclick = () => Sync.connected() ? Sync.syncNow() : (location.hash = "setup");
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && Sync.connected()) Sync.syncNow(); });
 })();

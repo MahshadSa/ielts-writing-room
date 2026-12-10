@@ -10,7 +10,7 @@ let meta = null;            // { head, shas: {path: blobSha}, syncedAt: {id: upd
 let timer = null, running = null, status = { state: "off", at: null, msg: "" };
 
 function loadCfg() { try { return JSON.parse(localStorage.getItem(CFG_KEY)) || {}; } catch (e) { return {}; } }
-function saveCfg(c) { cfg = c; localStorage.setItem(CFG_KEY, JSON.stringify(c)); }
+function saveCfg(c) { cfg = c; try { localStorage.setItem(CFG_KEY, JSON.stringify(c)); } catch (e) {} }
 const connected = () => !!(cfg.owner && cfg.repo && cfg.token);
 const prefix = () => (cfg.prefix || "").replace(/^\/+|\/+$/g, "") ? cfg.prefix.replace(/^\/+|\/+$/g, "") + "/" : "";
 const branch = () => cfg.branch || "main";
