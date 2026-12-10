@@ -1,24 +1,103 @@
 # IELTS Writing Room
 
-A private, local practice room for IELTS Academic Writing. No server, no install, no API key.
+A private practice room for IELTS Academic Writing Task 1 and Task 2. Write under exam conditions, get marked by Claude with the same `MARK` and `RECHECK` commands as your IELTS Claude Project, revise, and keep every essay, mark and Error Log row in a private GitHub repo.
 
-**Open it:** double-click `index.html` (Chrome, Edge, Firefox or Safari).
+![Mark and revise screen](docs/mark-and-revise.png)
 
-## How a session works
-1. **Today** > Start Task 1 or Task 2.
-2. **Writing room**: choose a source (Cambridge book, starter bank, or other), type or pick the prompt, plan, then write. Exam mode locks the editor at 20 or 40 minutes. Everything autosaves.
-3. **Finish and mark** > *Copy marking prompt* (it starts with MARK and your five MARK steps) > paste it into your IELTS Claude Project (attach the chart photo for Task 1) > paste Claude's whole reply back > *Show marking*.
-4. Read the bands, top 3 fixes and the study card (focus fix and what to look up). Copy the Error Log rows into your Error Log.
-5. **Revise into v2**, edit, then *Go to recheck*: the recheck prompt starts with RECHECK. Repeat the copy/paste. You see a v1 to v2 diff and whether each fix landed.
+## What it does
 
-## Your data
-- Stored only in this browser (IndexedDB). A different browser or device starts empty.
-- **Settings > Export backup** regularly and commit the file to `backups/` in this repo. Import restores it on another machine.
-- Your MARK command is built in as the default. Edit it in **Settings** if your Project rules change.
+| Screen | What you get |
+|---|---|
+| **Today** | Practice heatmap for the last 6 months (active writing minutes per day), streak, exam countdown, latest study card, Start Task 1 / Task 2 |
+| **Writing room** | Prompt panel (Cambridge book and test, starter bank, or other), chart photo upload, planning box, exam-style editor with spellcheck off, live word count with 150/250 warning, exam timer (20/40 min, locks at zero) or free timer, autosave |
+| **Mark and revise** | Copies a `MARK` prompt for Claude, reads the reply back, shows 4 criterion bands with evidence, overall half-band range and confidence, top 3 fixes highlighted in your text, study card (focus fix and what to look up) and Error Log rows to copy. Then revise into v2 and `RECHECK`: word diff, whether each fix landed, what still limits the band, whether the band moves |
+| **Library** | Every writing with versions and bands, filtered by task, type and topic |
+| **Criteria** | Plain-language summary of bands 5 to 8 for the four criteria, linked to the [official band descriptors](https://ielts.org/cdn/ielts-downloadable-assets/ielts-guidance-and-support/ielts-guides/ielts-writing-band-descriptors.pdf) |
+| **Settings** | MARK rules, exam date, target band, GitHub saving, backup file |
+
+Starter bank: 24 Task 2 prompts across the five essay types and 12 Task 1 prompts with drawn charts, original wording, mostly non-health topics. "Surprise me" avoids topics you used recently.
+
+## How a practice session works
+
+1. **Today > Start Task 2** (or Task 1).
+2. Choose the source. For a Cambridge book, type the book and test number and the prompt; for Task 1, add a phone photo of the chart.
+3. Plan, then write. Exam mode locks the editor when time runs out.
+4. **Finish and mark > Copy marking prompt.** Paste it into your IELTS Claude Project (attach the chart photo for Task 1). Copy Claude's whole reply, paste it back, press **Show marking**.
+5. Copy the Error Log rows into your Error Log. Read the study card.
+6. **Revise into v2**, edit, **Go to recheck**, and repeat the copy and paste with the `RECHECK` prompt.
+
+Scoring needs no API key: you paste to Claude yourself, so it runs on your Claude plan and follows your Project instructions.
+
+## Where your writings are saved
+
+- **In the browser** (IndexedDB), instantly, on every keystroke.
+- **In your private data repo**, about 15 seconds after each change, as one commit per save. The status pill at the top right shows *Saved 10:42*, *Unsaved*, *Saving...* or *Sync failed*. Click it to sync now.
+
+Each writing is a folder you can read on GitHub:
+
+```
+ielts-writing-data/
+  settings.json            your MARK rules, exam date, target band (never the token)
+  activity.json            minutes written per day, for the heatmap
+  writings/
+    2026-12-10_task2_mxhp.../
+      writing.json         everything the app needs (all versions, marks, chart photo)
+      essay.md             readable copy: prompt, plan, each version, bands, fixes, Error Log rows
+```
+
+Open the app on another device, connect it to the same repo, and your writings appear there. If two devices edit the same essay, the most recent edit wins. Deleting a writing in the app deletes its folder in the repo (it stays in the git history).
+
+## Setup
+
+### 1. Repos
+
+| Repo | Visibility | Holds |
+|---|---|---|
+| `ielts-writing-room` | public (free GitHub Pages) | the app code only, no personal data |
+| `ielts-writing-data` | **private** | your writings, marks, settings |
+
+The app is served at `https://<your-user>.github.io/ielts-writing-room/`. (With GitHub Pro you can keep both in one private repo instead: set *Folder in repo* to `data` in Settings and point the app at the app repo.)
+
+### 2. Make a token (once a year)
+
+1. Go to [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new).
+2. **Name:** IELTS Writing Room. **Expiration:** the longest offered.
+3. **Repository access:** *Only select repositories* > `ielts-writing-data`.
+4. **Permissions > Repository permissions > Contents:** *Read and write*. Leave everything else as is.
+5. Generate, and copy the token (`github_pat_...`).
+
+This token can only read and write files in `ielts-writing-data`. It cannot touch the app or any other repo.
+
+### 3. Connect each device
+
+Open the app > **Settings > Save to GitHub**: your GitHub user, `ielts-writing-data`, the token > **Connect and sync**. Do this once per browser (laptop, phone). The token is stored only in that browser.
+
+If the token expires, the pill shows *Sync failed*: make a new token and connect again. Nothing is lost, because the browser still has everything.
+
+## Running it locally
+
+No build step. Open `index.html` directly, or serve the folder:
+
+```
+npx http-server .
+```
 
 ## Files
-- `index.html` page and styles
-- `app.js` the app
-- `bank.js` starter prompts (24 Task 2, 12 Task 1 with drawn charts), original wording
 
-Official criteria: [IELTS Writing band descriptors (PDF)](https://ielts.org/cdn/ielts-downloadable-assets/ielts-guidance-and-support/ielts-guides/ielts-writing-band-descriptors.pdf)
+| File | Purpose |
+|---|---|
+| `index.html` | page and styles (sage `#779970`, slate neutrals, mauve accent) |
+| `app.js` | screens, timer, MARK and RECHECK prompts, reply parsing, highlights, diff |
+| `sync.js` | saving to GitHub through the Git Data API |
+| `bank.js` | starter prompts and chart data |
+| `docs/` | screenshots |
+
+## Privacy notes
+
+- The app sends nothing anywhere except to `api.github.com`, with your token, for your data repo.
+- Marking happens in your own Claude chat; the app only copies text to your clipboard.
+- `settings.json` and backups never contain the token.
+
+## Not in this version
+
+Speaking, progress charts, flashcards and Obsidian export are left out on purpose.

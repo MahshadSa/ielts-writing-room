@@ -25,7 +25,7 @@ let S = DEFAULT_STATE();
 let saveTimer = null;
 function save(now) {
   clearTimeout(saveTimer);
-  const go = () => idbSet("state", S).catch(e => toast("Save failed: " + e.message));
+  const go = () => idbSet("state", S).then(() => { if (window.Sync) Sync.changed(); }).catch(e => toast("Save failed: " + e.message));
   if (now) return go();
   saveTimer = setTimeout(go, 400);
 }
@@ -578,15 +578,25 @@ function viewSettings(app) {
     <div class="field"><label>Target band</label><input id="target" value="${esc(st.targetBand)}" size="5"></div>
     <div class="field"><label>Study card extras</label><label style="font-weight:400"><input type="checkbox" id="extras" ${st.studyExtras !== false ? "checked" : ""}> Also ask for topic reading and vocabulary</label></div>
     <div class="field"><label>Accent colour</label><input type="color" id="mauve" value="${esc(st.mauve)}"></div></div></div>
-  <div class="card"><h2>Backup</h2><p class="muted small">Everything is stored in this browser only. Export a backup file regularly and keep it in your private repo, for example in a <code>backups/</code> folder.</p>
+  <div class="card"><h2>Save to GitHub</h2>
+    <p class="muted small">Your writings are kept in this browser and, once connected, saved to your private GitHub repo about 15 seconds after each change. Connect each device (laptop, phone) once. The token stays on this device only. See the README for how to make the token.</p>
+    <div class="row">
+      <div class="field"><label>GitHub user</label><input id="ghOwner" placeholder="MahshadSa" size="14"></div>
+      <div class="field"><label>Private repo for writings</label><input id="ghRepo" placeholder="ielts-writing-data" size="20"></div>
+      <div class="field"><label>Folder in repo (optional)</label><input id="ghPrefix" placeholder="(top level)" size="10"></div>
+      <div class="field grow"><label>Fine-grained token</label><input id="ghToken" type="password" placeholder="github_pat_..." style="width:100%"></div>
+    </div>
+    <button class="primary" id="ghSave">Connect and sync</button> <button id="ghSync">Sync now</button> <button id="ghOff">Disconnect this device</button>
+    <p class="small" id="ghMsg"></p></div>
+  <div class="card"><h2>Backup file</h2><p class="muted small">A single-file copy of everything, as an extra safety net or to move data without GitHub.</p>
     <button class="primary" id="exp">Export backup</button> <label class="btn" style="display:inline-block;margin:0;font-weight:400;font-size:15px">Import backup<input type="file" id="imp" accept=".json" hidden></label>
     <p class="muted small" id="info"></p></div>`;
-  const set = (k, v) => { st[k] = v; save(); toast("Saved"); };
+  const set = (k, v) => { st[k] = v; st.updatedAt = new Date().toISOString(); save(); toast("Saved"); };
   $("#rules").onchange = e => set("markRules", e.target.value);
   $("#exam").onchange = e => set("examDate", e.target.value);
   $("#target").onchange = e => set("targetBand", e.target.value);
   $("#extras").onchange = e => set("studyExtras", e.target.checked);
-  $("#mauve").oninput = e => { st.mauve = e.target.value; applyTheme(); save(); };
+  $("#mauve").oninput = e => { st.mauve = e.target.value; st.updatedAt = new Date().toISOString(); applyTheme(); save(); };
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `ielts-backup-${dayKey()}.json`; a.click(); };
   $("#imp").onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -596,13 +606,29 @@ function viewSettings(app) {
     } catch (err) { toast("Import failed: " + err.message); }
   };
   $("#info").textContent = `${S.writings.length} writings stored.`;
+  const c = Sync.cfg; $("#ghOwner").value = c.owner || ""; $("#ghRepo").value = c.repo || ""; $("#ghPrefix").value = c.prefix || ""; $("#ghToken").value = c.token ? "********" : "";
+  const msg = (t, bad) => { $("#ghMsg").textContent = t; $("#ghMsg").className = "small " + (bad ? "err" : "muted"); };
+  msg(Sync.connected() ? `Connected to ${c.owner}/${c.repo}.` : "Not connected. Writings are saved in this browser only.");
+  $("#ghSave").onclick = async () => {
+    const tok = $("#ghToken").value.trim();
+    const nc = { owner: $("#ghOwner").value.trim(), repo: $("#ghRepo").value.trim(), prefix: $("#ghPrefix").value.trim(), branch: "main", token: tok === "********" ? c.token : tok };
+    if (!nc.owner || !nc.repo || !nc.token) return msg("Fill in user, repo and token.", true);
+    msg("Checking...");
+    try { await Sync.test(nc); await Sync.setCfg(nc); msg("Connected. Syncing..."); const ok = await Sync.syncNow(); msg(ok ? `Connected to ${nc.owner}/${nc.repo}. All writings saved.` : "Connected, but the first sync failed. See the status at the top.", !ok); }
+    catch (e) { msg(e.message, true); }
+  };
+  $("#ghSync").onclick = async () => { msg("Syncing..."); const ok = await Sync.syncNow(); msg(ok ? "Synced." : "Sync failed. Check the token and repo.", !ok); };
+  $("#ghOff").onclick = async () => { if (!confirm("Disconnect this device? Your writings stay in this browser and in the repo.")) return; await Sync.setCfg({}); Sync.renderStatus(); viewSettings(app); };
 }
 function applyTheme() { document.documentElement.style.setProperty("--mauve", S.settings.mauve || "#9b7a95"); }
 
 // ---------- boot ----------
 window.addEventListener("hashchange", route);
 window.addEventListener("beforeunload", () => { if (cleanup) cleanup(); });
-idbGet("state").then(d => { if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); })
+idbGet("state").then(d => { if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); Sync.renderStatus(); if (Sync.connected()) Sync.syncNow(); })
   .catch(e => { $("#app").innerHTML = `<div class="card err">Could not open browser storage: ${esc(e.message)}</div>`; });
-window.__ielts = { get state() { return S; }, markPrompt, recheckPrompt, parseReply };
+window.__ielts = { get state() { return S; }, markPrompt, recheckPrompt, parseReply, idbGet, idbSet, save,
+  refresh() { if (!/^#write\//.test(location.hash)) route(); } };
+document.getElementById("syncStatus").onclick = () => Sync.connected() ? Sync.syncNow() : (location.hash = "settings");
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && Sync.connected()) Sync.syncNow(); });
 })();
