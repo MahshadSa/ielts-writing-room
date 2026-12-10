@@ -87,7 +87,7 @@ function viewToday(app) {
   const total = Object.values(S.activity).reduce((a, b) => a + b, 0);
   const marked = S.writings.filter(w => firstMark(w));
   const recent = S.writings.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const withCard = recent.find(w => firstMark(w) && firstMark(w).study_card);
+  const withCard = recent.find(w => firstMark(w) && (firstMark(w).focus || firstMark(w).extras));
   const drafts = recent.filter(w => !firstMark(w)).slice(0, 3);
   let examLine = "";
   if (S.settings.examDate) { const days = Math.ceil((new Date(S.settings.examDate) - new Date()) / 864e5); examLine = days >= 0 ? `<span class="pill mauve">${days} days to exam</span>` : ""; }
@@ -110,7 +110,7 @@ function viewToday(app) {
       ${drafts.length ? `<h3>Unfinished</h3>` + drafts.map(w => `<div><a href="#write/${w.id}">Task ${w.task}: ${esc((w.prompt || "Untitled").slice(0, 50))}...</a></div>`).join("") : ""}
     </div>
   </div>
-  ${withCard ? studyCardHtml(firstMark(withCard).study_card, withCard) : `<div class="card muted">Your latest study card appears here after your first marked writing.</div>`}`;
+  ${withCard ? studyCardHtml(firstMark(withCard), withCard) : `<div class="card muted">Your latest study card appears here after your first marked writing.</div>`}`;
   $("#s1").onclick = () => newWriting(1); $("#s2").onclick = () => newWriting(2);
 }
 function newWriting(task) {
@@ -295,23 +295,33 @@ function shrinkImage(file) {
   });
 }
 
-// ---------- prompts for Claude ----------
-const DEFAULT_RULES = `- Mark strictly against the official public IELTS Writing band descriptors (updated May 2023). No inflation. If between two bands, give the lower.
-- Give a band for each of the four criteria, each with one short exact quote from the essay as evidence.
-- Give an overall half-band range (e.g. 6.0 to 6.5) and a confidence level (low, medium, high).
-- Give the top 3 fixes only, the three that would raise the band most. At most one short example each.
-- Never rewrite the essay or any full paragraph.
-- Penalise memorised or off-topic language, under-length answers and missing overview (Task 1) or unclear position (Task 2) as the descriptors require.`;
+// ---------- prompts for Claude (match the MARK and RECHECK commands in the IELTS Claude Project) ----------
+const DEFAULT_RULES = `MARK does five things:
+1. A band for each criterion. Rate all four criteria against the official band descriptors and quote one short phrase from my text as evidence for each band.
+2. An overall range. Estimate my overall band as a half-band range (for example 6.5 to 7) and say how confident you are.
+3. Top 3 fixes only, ordered by how much they affect my band. Each fix shows the exact sentence, what's wrong and the rule, with at most one short example of a better version.
+4. One focus fix for my next task, plus the grammar or vocabulary topic to look up in my Cambridge books. Don't guess unit numbers.
+5. Error Log rows for any new error patterns, in the format Date | Skill | What I wrote | Better version | Pattern tag.
+General rules: mark strictly like a real examiner, don't inflate bands, and never rewrite my full essay.`;
+
+function knownTags() {
+  const t = new Set();
+  S.writings.forEach(w => w.versions.forEach(v => ((v.mark && v.mark.parsed && v.mark.parsed.error_log) || []).forEach(r => r.tag && t.add(r.tag))));
+  return Array.from(t);
+}
 
 function markPrompt(w, vi) {
   const v = w.versions[vi]; const crit = CRIT[w.task];
   const rules = (S.settings.markRules || "").trim() || DEFAULT_RULES;
-  return `You are an experienced IELTS Writing examiner. Mark my IELTS Academic Writing Task ${w.task}.
+  const tags = knownTags();
+  const extras = S.settings.studyExtras !== false;
+  return `MARK
 
-MARK RULES
 ${rules}
 
-${w.task === 1 ? "The chart/diagram is attached as an image (or described in the prompt).\n\n" : ""}TASK ${w.task} PROMPT${w.type ? " (" + ((w.task === 1 ? TYPES1 : TYPES2)[w.type] || w.type) + ")" : ""}
+IELTS Academic Writing Task ${w.task}${w.type ? " (" + ((w.task === 1 ? TYPES1 : TYPES2)[w.type] || w.type) + ")" : ""}${w.task === 1 ? ". The chart or diagram is attached as an image, or described in the prompt." : ""}
+
+PROMPT
 ${w.prompt || "(no prompt given)"}
 
 MY ${w.task === 1 ? "REPORT" : "ESSAY"} (${words(v.text)} words${w.timedWords != null ? ", written under exam timing" : ""})
@@ -319,41 +329,37 @@ MY ${w.task === 1 ? "REPORT" : "ESSAY"} (${words(v.text)} words${w.timedWords !=
 ${v.text}
 """
 
-OUTPUT FORMAT
-Reply with ONLY one JSON code block, no other text, matching this shape exactly:
+${tags.length ? `Pattern tags already in my Error Log (only add rows for patterns not in this list, unless it is clearly the same pattern under a better tag): ${tags.join(", ")}\n\n` : ""}OUTPUT FORMAT
+Give the MARK result ONLY as one JSON code block, no other text, so my app can read it:
 \`\`\`json
 {
   "criteria": [
-${crit.map(([c, n]) => `    {"code": "${c}", "name": "${n}", "band": 6.0, "evidence": "short exact quote from my text", "means": "one or two sentences: what this band means for my text", "next_band": "what the next band up needs, based on the official descriptors"}`).join(",\n")}
+${crit.map(([c, n]) => `    {"code": "${c}", "name": "${n}", "band": 6.0, "evidence": "one short phrase quoted from my text"}`).join(",\n")}
   ],
-  "overall": {"low": 6.0, "high": 6.5, "confidence": "medium", "note": "one sentence"},
+  "overall": {"low": 6.5, "high": 7.0, "confidence": "low | medium | high", "note": "one sentence on why"},
   "fixes": [
-    {"n": 1, "criterion": "CC", "quote": "the exact sentence or phrase from my text, copied character for character", "problem": "what is wrong", "how": "how to fix it", "example": "one short example, or empty"}
+    {"n": 1, "criterion": "GRA", "quote": "the exact sentence from my text, copied character for character", "problem": "what's wrong", "rule": "the rule", "example": "at most one short better version, or empty"}
   ],
-  "study_card": {
-    "topic": "the subject behind the prompt to read about",
-    "search_terms": ["3 to 5 search terms"],
-    "vocabulary": [{"item": "word or collocation", "note": "meaning or correct use; say if I misused it"}],
-    "grammar": {"topic": "one grammar point", "why": "drawn from my top error"},
-    "books": "which Collins Writing for IELTS task type and which Cambridge Grammar/Vocabulary for IELTS topic to look at. No unit numbers unless I gave you the contents."
-  },
+  "focus": {"fix": "one focus fix for my next task", "look_up": "the grammar or vocabulary topic to look up", "books": "which Cambridge book (Grammar for IELTS or Vocabulary for IELTS) to look in, no unit numbers"},
   "error_log": [
-    {"skill": "W${w.task}-GRA", "wrote": "what I wrote", "better": "better version", "tag": "short pattern tag"}
-  ]
+    {"skill": "W${w.task}-GRA", "wrote": "what I wrote", "better": "better version", "tag": "pattern tag"}
+  ]${extras ? `,
+  "extras": {"topic": "the subject behind the prompt, to read about", "search_terms": ["3 to 5 search terms"], "vocabulary": [{"item": "topic word or collocation", "note": "meaning or correct use; say if I misused it"}]}` : ""}
 }
 \`\`\`
-Rules for the JSON: exactly 3 fixes; 5 to 8 vocabulary items; 3 to 6 error_log rows; bands are numbers in steps of 0.5; every "quote" must appear exactly in my text so it can be highlighted.`;
+JSON rules: exactly 3 fixes, ordered by band impact; bands are numbers in steps of 0.5; every "quote" must appear exactly in my text so the app can highlight it; error_log holds only new error patterns and can be empty${extras ? "; extras has 5 to 8 vocabulary items and does not change the marking" : ""}.`;
 }
 
 function recheckPrompt(w, vi) {
   const prev = w.versions[vi - 1], cur = w.versions[vi];
   const pm = findMarkFor(w, vi - 1);
-  return `You are an experienced IELTS Writing examiner. Recheck my revised IELTS Academic Writing Task ${w.task}. Mark strictly, no inflation, and do not rewrite the text.
+  return `RECHECK
 
-MARK RULES
-${(S.settings.markRules || "").trim() || DEFAULT_RULES}
+RECHECK is the partner command to MARK: say whether each fix landed, what still limits my band, and whether the estimate moves. Mark strictly like a real examiner, don't inflate bands, and never rewrite my full essay.
 
-TASK PROMPT
+IELTS Academic Writing Task ${w.task}
+
+PROMPT
 ${w.prompt}
 
 PREVIOUS VERSION (v${vi})
@@ -361,29 +367,29 @@ PREVIOUS VERSION (v${vi})
 ${prev.text}
 """
 
-PREVIOUS MARKING
-Bands: ${pm ? pm.criteria.map(c => c.code + " " + c.band).join(", ") + "; overall " + pm.overall.low + " to " + pm.overall.high : "(none)"}
+PREVIOUS MARK
+Bands: ${pm ? (pm.criteria || []).map(c => c.code + " " + c.band).join(", ") + "; overall " + (pm.overall || {}).low + " to " + (pm.overall || {}).high : "(none)"}
 Fixes:
-${pm ? pm.fixes.map(f => `${f.n}. [${f.criterion}] "${f.quote}": ${f.problem} ${f.how}`).join("\n") : "(none)"}
+${pm ? (pm.fixes || []).map(f => `${f.n}. [${f.criterion}] "${f.quote}": ${f.problem}${f.rule ? " Rule: " + f.rule : ""}`).join("\n") : "(none)"}
 
-REVISED VERSION (v${vi + 1}, ${words(cur.text)} words)
+REWRITTEN VERSION (v${vi + 1}, ${words(cur.text)} words)
 """
 ${cur.text}
 """
 
-Reply with ONLY one JSON code block:
+Give the RECHECK result ONLY as one JSON code block:
 \`\`\`json
 {
   "fixes": [{"n": 1, "landed": "yes | partly | no", "comment": "one sentence"}],
-  "criteria": [${CRIT[w.task].map(([c]) => `{"code": "${c}", "band": 6.0, "evidence": "short exact quote from v${vi + 1}"}`).join(", ")}],
-  "overall": {"low": 6.0, "high": 6.5, "confidence": "medium", "note": "one sentence"},
-  "band_moves": "does the overall band move, and why, in one or two sentences",
-  "new_fixes": [{"n": 1, "criterion": "LR", "quote": "exact text from v${vi + 1}", "problem": "...", "how": "...", "example": ""}]
+  "still_limits": [{"n": 1, "criterion": "LR", "quote": "exact text from v${vi + 1}", "problem": "what still limits my band", "rule": "the rule", "example": "at most one short example, or empty"}],
+  "criteria": [${CRIT[w.task].map(([c]) => `{"code": "${c}", "band": 6.0, "evidence": "short phrase from v${vi + 1}"}`).join(", ")}],
+  "overall": {"low": 6.5, "high": 7.0, "confidence": "low | medium | high", "note": "one sentence"},
+  "band_moves": "does the estimate move, and why, in one or two sentences"
 }
 \`\`\`
-Give at most 3 new_fixes, for the next revision.`;
+At most 3 still_limits, ordered by band impact; every "quote" must appear exactly in v${vi + 1}.`;
 }
-function findMarkFor(w, vi) { const v = w.versions[vi]; if (!v) return null; if (v.recheck && v.recheck.parsed) { const r = v.recheck.parsed; return { criteria: r.criteria || [], overall: r.overall || {}, fixes: r.new_fixes || [] }; } return v.mark && v.mark.parsed; }
+function findMarkFor(w, vi) { const v = w.versions[vi]; if (!v) return null; if (v.recheck && v.recheck.parsed) { const r = v.recheck.parsed; return { criteria: r.criteria || [], overall: r.overall || {}, fixes: r.still_limits || r.new_fixes || [] }; } return v.mark && v.mark.parsed; }
 
 function parseReply(raw) {
   let s = raw.trim();
@@ -422,14 +428,15 @@ function wordDiff(a, b) {
   while (i < n) out += `<del>${esc(A[i++])}</del>`; while (j < m) out += `<ins>${esc(B[j++])}</ins>`;
   return out;
 }
-function studyCardHtml(sc, w) {
-  if (!sc) return "";
+function studyCardHtml(p, w) {
+  if (!p || !(p.focus || p.extras)) return "";
+  const f = p.focus || {}, x = p.extras || {};
   return `<div class="card"><h2>Study card ${w ? `<span class="muted small">from <a href="#mark/${w.id}">Task ${w.task}${w.topic ? ", " + esc(w.topic) : ""}</a></span>` : ""}</h2>
     <div class="row">
-      <div class="grow"><h3>Topic to read</h3><p>${esc(sc.topic)}</p><p class="small">${(sc.search_terms || []).map(t => `<span class="pill">${esc(t)}</span>`).join(" ")}</p>
-        <h3>Grammar</h3><p><b>${esc(sc.grammar && sc.grammar.topic)}</b><br><span class="muted small">${esc(sc.grammar && sc.grammar.why)}</span></p>
-        <h3>Books</h3><p class="small">${esc(sc.books)}</p></div>
-      <div class="grow"><h3>Vocabulary</h3>${(sc.vocabulary || []).map(v => `<div class="small" style="margin-bottom:4px"><b>${esc(v.item)}</b>: ${esc(v.note)}</div>`).join("")}</div>
+      <div class="grow">${f.fix ? `<h3>Focus fix for your next task</h3><p><b>${esc(f.fix)}</b></p>` : ""}
+        ${f.look_up ? `<h3>Look up</h3><p>${esc(f.look_up)}${f.books ? `<br><span class="muted small">${esc(f.books)}</span>` : ""}</p>` : ""}
+        ${x.topic ? `<h3>Topic to read</h3><p>${esc(x.topic)}</p><p class="small">${(x.search_terms || []).map(t => `<span class="pill">${esc(t)}</span>`).join(" ")}</p>` : ""}</div>
+      ${(x.vocabulary || []).length ? `<div class="grow"><h3>Vocabulary</h3>${x.vocabulary.map(v => `<div class="small" style="margin-bottom:4px"><b>${esc(v.item)}</b>: ${esc(v.note)}</div>`).join("")}</div>` : ""}
     </div></div>`;
 }
 function errorLogRows(rows, date) { return (rows || []).map(r => `| ${date} | ${r.skill || ""} | ${r.wrote || ""} | ${r.better || ""} | ${r.tag || ""} |`).join("\n"); }
@@ -446,7 +453,7 @@ function viewMark(app, id) {
   const parsed = result && result.parsed;
   const vTabs = w.versions.length > 1 ? `<div class="tabs">${w.versions.map((x, i) => `<button data-vi="${i}" class="${i === vi ? "on" : ""}">v${i + 1}</button>`).join("")}</div>` : "";
   const prevMark = isRecheck ? findMarkFor(w, vi - 1) : null;
-  const fixesToShow = parsed ? (isRecheck ? (parsed.new_fixes || []) : parsed.fixes) : [];
+  const fixesToShow = parsed ? (isRecheck ? (parsed.still_limits || parsed.new_fixes || []) : parsed.fixes) : [];
 
   let left = `<div class="card"><h2>Your ${w.task === 1 ? "report" : "essay"}, v${vi + 1} <span class="muted small">${words(v.text)} words</span></h2>
     <div class="prompt-text small" style="margin-bottom:12px">${esc(w.prompt)}</div>
@@ -475,12 +482,12 @@ function viewMark(app, id) {
         ${c.means ? `<div class="small" style="margin-top:4px">${esc(c.means)}</div>` : ""}
         ${c.next_band ? `<div class="small muted" style="margin-top:4px"><b>Next band up:</b> ${esc(c.next_band)}</div>` : ""}</div>`; }).join("")}
     </div>
-    <div class="card"><h2>${isRecheck ? "Next fixes" : "Top 3 fixes"}</h2>${fixesToShow.map(f => `<div class="fixcard" data-n="${f.n}"><span class="num">${f.n}</span><span class="pill">${esc(f.criterion)}</span> ${esc(f.problem)}<div class="small" style="margin-top:4px">${esc(f.how)}</div>${f.example ? `<div class="small muted" style="margin-top:4px">e.g. ${esc(f.example)}</div>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}</div>
+    <div class="card"><h2>${isRecheck ? "What still limits your band" : "Top 3 fixes"}</h2>${fixesToShow.map(f => `<div class="fixcard" data-n="${f.n}"><span class="num">${f.n}</span><span class="pill">${esc(f.criterion)}</span> ${esc(f.problem)}${f.rule || f.how ? `<div class="small" style="margin-top:4px"><b>Rule:</b> ${esc(f.rule || f.how)}</div>` : ""}${f.example ? `<div class="small muted" style="margin-top:4px">Better: ${esc(f.example)}</div>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}</div>
     <div class="card"><button class="primary" id="revise">Revise into v${w.versions.length + 1}</button> <button id="redo">Paste a different reply</button></div>`;
   }
 
   const firstParsed = !isRecheck && parsed;
-  const below = firstParsed ? studyCardHtml(parsed.study_card) + `<div class="card"><h2>Error Log rows</h2>
+  const below = firstParsed ? studyCardHtml(parsed) + `<div class="card"><h2>Error Log rows <span class="muted small">new patterns only</span></h2>
       <pre class="small" style="white-space:pre-wrap;background:var(--s50);padding:10px;border-radius:6px">| Date | Skill | What I wrote | Better version | Pattern tag |\n${esc(errorLogRows(parsed.error_log, dayKey(new Date(v.createdAt))))}</pre>
       <button id="cpLog">Copy as table rows</button> <button id="cpTsv">Copy for a spreadsheet</button></div>` : "";
 
@@ -564,11 +571,12 @@ function viewCriteria(app) {
 function viewSettings(app) {
   const st = S.settings;
   app.innerHTML = `<h1>Settings</h1>
-  <div class="card"><h2>MARK rules</h2><p class="muted small">Paste your MARK rules from your Claude Project. They go at the top of every marking prompt. Leave empty to use the built-in strict rules.</p>
+  <div class="card"><h2>MARK rules</h2><p class="muted small">Every marking prompt starts with the word MARK and these rules, so it works in your IELTS Claude Project or any chat. Leave empty to use your MARK command as written (shown greyed out).</p>
     <textarea id="rules" rows="10" placeholder="${esc(DEFAULT_RULES)}">${esc(st.markRules)}</textarea></div>
   <div class="card"><h2>Goal</h2><div class="row">
     <div class="field"><label>Exam date</label><input type="date" id="exam" value="${esc(st.examDate)}"></div>
     <div class="field"><label>Target band</label><input id="target" value="${esc(st.targetBand)}" size="5"></div>
+    <div class="field"><label>Study card extras</label><label style="font-weight:400"><input type="checkbox" id="extras" ${st.studyExtras !== false ? "checked" : ""}> Also ask for topic reading and vocabulary</label></div>
     <div class="field"><label>Accent colour</label><input type="color" id="mauve" value="${esc(st.mauve)}"></div></div></div>
   <div class="card"><h2>Backup</h2><p class="muted small">Everything is stored in this browser only. Export a backup file regularly and keep it in your private repo, for example in a <code>backups/</code> folder.</p>
     <button class="primary" id="exp">Export backup</button> <label class="btn" style="display:inline-block;margin:0;font-weight:400;font-size:15px">Import backup<input type="file" id="imp" accept=".json" hidden></label>
@@ -577,6 +585,7 @@ function viewSettings(app) {
   $("#rules").onchange = e => set("markRules", e.target.value);
   $("#exam").onchange = e => set("examDate", e.target.value);
   $("#target").onchange = e => set("targetBand", e.target.value);
+  $("#extras").onchange = e => set("studyExtras", e.target.checked);
   $("#mauve").oninput = e => { st.mauve = e.target.value; applyTheme(); save(); };
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `ielts-backup-${dayKey()}.json`; a.click(); };
   $("#imp").onchange = async e => {
