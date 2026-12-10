@@ -1,0 +1,599 @@
+/* IELTS Writing Room: single-page app, all data stays in this browser (IndexedDB). */
+(function () {
+"use strict";
+
+// ---------- storage ----------
+const DB_NAME = "ielts-writing-room", STORE = "kv";
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbGet(key) {
+  const db = await idb();
+  return new Promise((res, rej) => { const t = db.transaction(STORE).objectStore(STORE).get(key); t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error); });
+}
+async function idbSet(key, val) {
+  const db = await idb();
+  return new Promise((res, rej) => { const tx = db.transaction(STORE, "readwrite"); tx.objectStore(STORE).put(val, key); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+}
+
+const DEFAULT_STATE = () => ({ version: 1, settings: { markRules: "", examDate: "", targetBand: "7.0", mauve: "#9b7a95" }, activity: {}, writings: [] });
+let S = DEFAULT_STATE();
+let saveTimer = null;
+function save(now) {
+  clearTimeout(saveTimer);
+  const go = () => idbSet("state", S).catch(e => toast("Save failed: " + e.message));
+  if (now) return go();
+  saveTimer = setTimeout(go, 400);
+}
+
+// ---------- helpers ----------
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const dayKey = (d = new Date()) => { const z = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); };
+const words = t => (t.trim().match(/\S+/g) || []).length;
+const fmtDate = iso => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2200); }
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied"); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("Copied"); }
+}
+const TYPES2 = { "opinion": "Opinion (agree/disagree)", "discussion": "Discuss both views", "problem-solution": "Problem/cause and solution", "adv-disadv": "Advantages and disadvantages", "two-part": "Two-part question" };
+const TYPES1 = { "line": "Line graph", "bar": "Bar chart", "pie": "Pie chart", "table": "Table", "map": "Map", "process": "Process diagram", "mixed": "Mixed charts" };
+const CRIT = { 1: [["TA", "Task Achievement"], ["CC", "Coherence and Cohesion"], ["LR", "Lexical Resource"], ["GRA", "Grammatical Range and Accuracy"]],
+               2: [["TR", "Task Response"], ["CC", "Coherence and Cohesion"], ["LR", "Lexical Resource"], ["GRA", "Grammatical Range and Accuracy"]] };
+const getW = id => S.writings.find(w => w.id === id);
+const latest = w => w.versions[w.versions.length - 1];
+function lastMark(w) { for (let i = w.versions.length - 1; i >= 0; i--) { const v = w.versions[i]; if (v.recheck && v.recheck.parsed && v.recheck.parsed.overall) return v.recheck.parsed; if (v.mark && v.mark.parsed) return v.mark.parsed; } return null; }
+function firstMark(w) { for (const v of w.versions) if (v.mark && v.mark.parsed) return v.mark.parsed; return null; }
+
+// ---------- router ----------
+let cleanup = null;
+function route() {
+  if (cleanup) { cleanup(); cleanup = null; }
+  const [view, id] = (location.hash.slice(1) || "today").split("/");
+  $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.v === view));
+  const app = $("#app");
+  const views = { today: viewToday, write: viewWrite, mark: viewMark, library: viewLibrary, criteria: viewCriteria, settings: viewSettings };
+  (views[view] || viewToday)(app, id);
+  window.scrollTo(0, 0);
+}
+
+// ---------- Today ----------
+function streak() {
+  let n = 0; const d = new Date();
+  if (!S.activity[dayKey(d)]) d.setDate(d.getDate() - 1); // today not done yet does not break the streak
+  while (S.activity[dayKey(d)] > 0) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function heatmap() {
+  const end = new Date(); const start = new Date(); start.setDate(end.getDate() - 7 * 26 + 1);
+  const offset = (start.getDay() + 6) % 7; start.setDate(start.getDate() - offset); // start on Monday
+  let html = ""; const d = new Date(start); const today = dayKey();
+  while (d <= end) {
+    const k = dayKey(d), m = S.activity[k] || 0;
+    const l = m === 0 ? "" : m <= 15 ? "l1" : m <= 30 ? "l2" : m <= 45 ? "l3" : "l4";
+    html += `<div class="${l}${k === today ? " today" : ""}" title="${k}: ${Math.round(m)} min"></div>`;
+    d.setDate(d.getDate() + 1);
+  }
+  return `<div class="heat">${html}</div>`;
+}
+function viewToday(app) {
+  const total = Object.values(S.activity).reduce((a, b) => a + b, 0);
+  const marked = S.writings.filter(w => firstMark(w));
+  const recent = S.writings.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const withCard = recent.find(w => firstMark(w) && firstMark(w).study_card);
+  const drafts = recent.filter(w => !firstMark(w)).slice(0, 3);
+  let examLine = "";
+  if (S.settings.examDate) { const days = Math.ceil((new Date(S.settings.examDate) - new Date()) / 864e5); examLine = days >= 0 ? `<span class="pill mauve">${days} days to exam</span>` : ""; }
+  app.innerHTML = `
+  <h1>Today ${examLine}</h1>
+  <div class="row">
+    <div class="card grow">
+      <div class="row" style="gap:40px">
+        <div><div class="stat">${streak()}</div><div class="muted small">day streak</div></div>
+        <div><div class="stat">${Math.round(total / 60 * 10) / 10}</div><div class="muted small">hours written</div></div>
+        <div><div class="stat">${marked.length}</div><div class="muted small">writings marked</div></div>
+      </div>
+      <h3 style="margin-top:16px">Last 6 months</h3>
+      ${heatmap()}
+      <div class="muted small">Minutes of active writing per day. Darker is more.</div>
+    </div>
+    <div class="card" style="min-width:260px">
+      <h2>Start</h2>
+      <p><button class="primary" id="s1">Start Task 1</button> <button class="primary" id="s2">Start Task 2</button></p>
+      ${drafts.length ? `<h3>Unfinished</h3>` + drafts.map(w => `<div><a href="#write/${w.id}">Task ${w.task}: ${esc((w.prompt || "Untitled").slice(0, 50))}...</a></div>`).join("") : ""}
+    </div>
+  </div>
+  ${withCard ? studyCardHtml(firstMark(withCard).study_card, withCard) : `<div class="card muted">Your latest study card appears here after your first marked writing.</div>`}`;
+  $("#s1").onclick = () => newWriting(1); $("#s2").onclick = () => newWriting(2);
+}
+function newWriting(task) {
+  const w = { id: uid(), task, source: "cambridge", book: "", test: "", bankId: "", type: "", topic: "", prompt: "", image: "", plan: "",
+              versions: [{ text: "", createdAt: new Date().toISOString() }], minutes: 0, timerMode: "exam", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  S.writings.push(w); save();
+  location.hash = "write/" + w.id;
+}
+
+// ---------- chart rendering for bank prompts ----------
+const PALETTE = ["#779970", "#9b7a95", "#475569", "#c08a3e", "#5b8fb9", "#a3a3a3"];
+function chartSvg(c) {
+  if (!c) return "";
+  if (c.kind === "table") return `<table class="data"><tr>${c.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${c.rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</table>`;
+  if (c.kind === "process") return `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">${c.steps.map((s, i) => `<div style="border:1px solid var(--s300);border-radius:6px;padding:6px 10px;background:#fff;max-width:160px;font-size:13px"><b>${i + 1}</b> ${esc(s)}</div>${i < c.steps.length - 1 ? '<span style="color:var(--s500)">&rarr;</span>' : ""}`).join("")}</div>`;
+  const W = 520, H = 280, L = 50, R = 10, T = 14, B = 40, pw = W - L - R, ph = H - T - B;
+  let g = "";
+  if (c.kind === "pie") {
+    const out = c.pies.map(p => {
+      const tot = p.data.reduce((a, d) => a + d[1], 0); let a0 = -Math.PI / 2, s = "", leg = "";
+      p.data.forEach((d, i) => {
+        const a1 = a0 + d[1] / tot * 2 * Math.PI, r = 80, cx = 90, cy = 100;
+        const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0), x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+        s += `<path d="M${cx},${cy} L${x0},${y0} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1},${y1} Z" fill="${PALETTE[i % 6]}" stroke="#fff"/>`;
+        const am = (a0 + a1) / 2; s += `<text x="${cx + 55 * Math.cos(am)}" y="${cy + 55 * Math.sin(am) + 4}" font-size="11" fill="#fff" text-anchor="middle">${d[1]}%</text>`;
+        leg += `<rect x="190" y="${30 + i * 20}" width="12" height="12" fill="${PALETTE[i % 6]}"/><text x="208" y="${40 + i * 20}" font-size="12">${esc(d[0])}</text>`;
+        a0 = a1;
+      });
+      return `<svg viewBox="0 0 320 200" width="320" height="200"><text x="90" y="12" font-size="13" text-anchor="middle" font-weight="600">${esc(p.title)}</text><g transform="translate(0,6)">${s}</g>${leg}</svg>`;
+    });
+    return `<div style="display:flex;flex-wrap:wrap;gap:8px">${out.join("")}</div>`;
+  }
+  const yMax = c.yMax, y = v => T + ph - v / yMax * ph;
+  for (let i = 0; i <= 4; i++) { const v = yMax * i / 4; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e8f0"/><text x="${L - 6}" y="${y(v) + 4}" font-size="11" text-anchor="end" fill="#64748b">${v}</text>`; }
+  g += `<text x="12" y="${T + ph / 2}" font-size="11" fill="#64748b" transform="rotate(-90 12 ${T + ph / 2})" text-anchor="middle">${esc(c.unit)}</text>`;
+  const n = c.x.length;
+  if (c.kind === "line") {
+    const x = i => L + pw * i / (n - 1);
+    c.x.forEach((lab, i) => g += `<text x="${x(i)}" y="${H - B + 16}" font-size="11" text-anchor="middle" fill="#334155">${esc(lab)}</text>`);
+    c.series.forEach((s, si) => { g += `<polyline fill="none" stroke="${PALETTE[si]}" stroke-width="2.5" points="${s.data.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>` + s.data.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${PALETTE[si]}"/>`).join(""); });
+  } else {
+    const gw = pw / n, bw = gw * 0.7 / c.series.length;
+    c.x.forEach((lab, i) => {
+      g += `<text x="${L + gw * i + gw / 2}" y="${H - B + 16}" font-size="11" text-anchor="middle" fill="#334155">${esc(lab)}</text>`;
+      c.series.forEach((s, si) => { const v = s.data[i]; g += `<rect x="${L + gw * i + gw * 0.15 + bw * si}" y="${y(v)}" width="${bw - 2}" height="${T + ph - y(v)}" fill="${PALETTE[si]}"><title>${esc(s.name)}: ${v}</title></rect>`; });
+    });
+  }
+  const leg = c.series.map((s, i) => `<span style="margin-right:12px;font-size:12px"><span style="display:inline-block;width:10px;height:10px;background:${PALETTE[i]};margin-right:4px"></span>${esc(s.name)}</span>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" style="max-width:100%;height:auto">${g}</svg><div>${leg}</div>`;
+}
+
+// ---------- Writing room ----------
+function viewWrite(app, id) {
+  const w = getW(id);
+  if (!w) { app.innerHTML = `<div class="card">Writing not found. <a href="#today">Back to Today</a></div>`; return; }
+  const v = latest(w); const task = w.task; const minW = task === 1 ? 150 : 250; const examMin = task === 1 ? 20 : 40;
+  const vNum = w.versions.length;
+  const bankList = BANK["task" + task];
+  const types = task === 1 ? TYPES1 : TYPES2;
+  const isRevision = vNum > 1;
+  app.innerHTML = `
+  <h1>Task ${task} writing room ${isRevision ? `<span class="pill mauve">v${vNum} revision</span>` : ""}</h1>
+  <div class="row">
+    <div class="grow" style="max-width:480px">
+      <div class="card">
+        <h2>Prompt</h2>
+        <div class="field"><label>Source</label>
+          <select id="src"><option value="cambridge">Cambridge book</option><option value="bank">Starter bank</option><option value="other">Other (BC, IDP, teacher)</option></select>
+        </div>
+        <div id="srcExtra"></div>
+        <div class="field"><label>Prompt text</label><textarea id="prompt" rows="6" placeholder="Type or paste the question here">${esc(w.prompt)}</textarea></div>
+        <div class="row" style="gap:10px">
+          <div class="field"><label>${task === 1 ? "Chart type" : "Essay type"}</label><select id="type"><option value="">Choose</option>${Object.entries(types).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+          <div class="field"><label>Topic</label><input id="topic" value="${esc(w.topic)}" placeholder="e.g. education" size="14"></div>
+        </div>
+        ${task === 1 ? `<div class="field"><label>Chart photo (optional)</label><input type="file" id="img" accept="image/*"> ${w.image ? '<button id="imgDel" class="small">Remove</button>' : ""}</div>` : ""}
+        <div class="chart" id="chart"></div>
+      </div>
+      <div class="card"><h2>Plan</h2><textarea id="plan" rows="6" placeholder="Position, main ideas, examples, overview...">${esc(w.plan)}</textarea></div>
+    </div>
+    <div class="grow">
+      <div class="card">
+        <div class="bar">
+          <select id="tmode"><option value="exam">Exam mode (${examMin} min, locks at zero)</option><option value="free">Free mode</option></select>
+          <button id="tstart">Start timer</button>
+          <span class="timer" id="timer">${task === 1 ? "20:00" : "40:00"}</span>
+          <span style="flex:1"></span>
+          <span class="wc" id="wc"></span>
+        </div>
+        <textarea id="ed" class="editor" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" placeholder="Start writing...">${esc(v.text)}</textarea>
+        <div class="bar">
+          <span class="muted small" id="saved">Autosaves as you type.</span>
+          <span style="flex:1"></span>
+          <button id="del">Delete</button>
+          <button class="primary" id="done">${isRevision ? "Go to recheck" : "Finish and mark"}</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+  const ed = $("#ed");
+  $("#src").value = w.source; $("#type").value = w.type; $("#tmode").value = w.timerMode || "exam";
+
+  function touch() { w.updatedAt = new Date().toISOString(); save(); $("#saved").textContent = "Saved " + new Date().toLocaleTimeString(); }
+  function renderSrc() {
+    const s = w.source; let h = "";
+    if (s === "cambridge") h = `<div class="row" style="gap:10px"><div class="field"><label>Book</label><input id="book" type="number" min="1" max="20" value="${esc(w.book)}" style="width:80px"></div><div class="field"><label>Test</label><input id="test" type="number" min="1" max="4" value="${esc(w.test)}" style="width:80px"></div></div>${task === 1 ? `<div class="muted small field">Take a phone photo of the chart and add it below. When you mark, attach the same photo in Claude.</div>` : ""}`;
+    if (s === "bank") h = `<div class="field"><label>Pick a prompt</label><select id="bank" style="width:100%"><option value="">Choose</option>${bankList.map(b => `<option value="${b.id}">${esc((types[b.type] || b.type) + " / " + b.topic + ": " + b.text.slice(0, 60))}...</option>`).join("")}</select></div><div class="field"><button id="surprise" class="accent">Surprise me</button> <span class="muted small">avoids topics you used recently</span></div>`;
+    if (s === "other") h = `<div class="muted small field">Free official practice: <a href="https://takeielts.britishcouncil.org/take-ielts/prepare/free-ielts-english-practice-tests" target="_blank">British Council</a>, <a href="https://ielts.idp.com/prepare/article-free-ielts-practice-tests" target="_blank">IDP</a>.</div>`;
+    $("#srcExtra").innerHTML = h;
+    if ($("#book")) { $("#book").oninput = e => { w.book = e.target.value; touch(); }; $("#test").oninput = e => { w.test = e.target.value; touch(); }; }
+    if ($("#bank")) { $("#bank").value = w.bankId; $("#bank").onchange = e => applyBank(e.target.value); $("#surprise").onclick = surprise; }
+  }
+  function applyBank(bid) {
+    const b = bankList.find(x => x.id === bid); w.bankId = bid;
+    if (b) { w.prompt = b.text; w.type = b.type; w.topic = b.topic; $("#prompt").value = b.text; $("#type").value = b.type; $("#topic").value = b.topic; }
+    renderChart(); touch();
+  }
+  function surprise() {
+    const recentTopics = S.writings.filter(x => x.id !== w.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8).map(x => (x.topic || "").toLowerCase());
+    const usedIds = new Set(S.writings.map(x => x.bankId));
+    let pool = bankList.filter(b => !usedIds.has(b.id) && !recentTopics.includes(b.topic));
+    if (!pool.length) pool = bankList.filter(b => !recentTopics.includes(b.topic));
+    if (!pool.length) pool = bankList;
+    const b = pool[Math.floor(Math.random() * pool.length)];
+    $("#bank").value = b.id; applyBank(b.id);
+  }
+  function renderChart() {
+    let h = "";
+    const b = w.source === "bank" && bankList.find(x => x.id === w.bankId);
+    if (b && b.chart) h += chartSvg(b.chart);
+    if (w.image) h += `<img src="${w.image}" alt="chart photo">`;
+    $("#chart").innerHTML = h;
+  }
+  renderSrc(); renderChart();
+  $("#src").onchange = e => { w.source = e.target.value; renderSrc(); renderChart(); touch(); };
+  $("#prompt").oninput = e => { w.prompt = e.target.value; touch(); };
+  $("#type").onchange = e => { w.type = e.target.value; touch(); };
+  $("#topic").oninput = e => { w.topic = e.target.value.trim(); touch(); };
+  $("#plan").oninput = e => { w.plan = e.target.value; touch(); };
+  if ($("#img")) $("#img").onchange = async e => { const f = e.target.files[0]; if (!f) return; w.image = await shrinkImage(f); renderChart(); touch(); route(); };
+  if ($("#imgDel")) $("#imgDel").onclick = () => { w.image = ""; touch(); route(); };
+
+  // word count
+  const wc = () => { const n = words(ed.value); const el = $("#wc"); el.textContent = n + " words" + (n < minW ? ` (under ${minW})` : ""); el.classList.toggle("low", n < minW); };
+  wc();
+  // active-minutes tracking: count time while a key was pressed in the last 90 s (pauses to think count)
+  let lastKey = 0, pending = 0;
+  ed.addEventListener("input", () => { v.text = ed.value; lastKey = Date.now(); wc(); touch(); });
+  const activeTick = setInterval(() => {
+    if (Date.now() - lastKey < 90000) { pending += 5; }
+    if (pending >= 30) { const m = pending / 60; S.activity[dayKey()] = (S.activity[dayKey()] || 0) + m; w.minutes = (w.minutes || 0) + m; pending = 0; save(); }
+  }, 5000);
+
+  // timer
+  let tInt = null, tStart = 0;
+  const tEl = $("#timer");
+  const fmt = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+  const resetT = () => { clearInterval(tInt); tInt = null; tEl.classList.remove("done"); ed.readOnly = false; tEl.textContent = w.timerMode === "exam" ? fmt(examMin * 60) : "00:00"; $("#tstart").textContent = "Start timer"; };
+  resetT();
+  $("#tmode").onchange = e => { w.timerMode = e.target.value; touch(); resetT(); };
+  $("#tstart").onclick = () => {
+    if (tInt) { resetT(); return; }
+    tStart = Date.now(); $("#tstart").textContent = "Stop";
+    tInt = setInterval(() => {
+      const el = (Date.now() - tStart) / 1000;
+      if (w.timerMode === "exam") {
+        const left = examMin * 60 - el; tEl.textContent = fmt(left);
+        if (left <= 0) { clearInterval(tInt); tInt = null; tEl.classList.add("done"); ed.readOnly = true; $("#tstart").textContent = "Reset"; toast("Time is up. The editor is locked."); w.timedWords = words(ed.value); touch(); }
+      } else tEl.textContent = fmt(el);
+    }, 250);
+    ed.focus();
+  };
+  $("#done").onclick = () => { if (!ed.value.trim()) return toast("Write something first"); save(true); location.hash = "mark/" + w.id; };
+  $("#del").onclick = () => { if (confirm("Delete this writing and all its versions?")) { S.writings = S.writings.filter(x => x.id !== w.id); save(true); location.hash = "today"; } };
+  cleanup = () => { clearInterval(activeTick); clearInterval(tInt); if (pending > 0) { const m = pending / 60; S.activity[dayKey()] = (S.activity[dayKey()] || 0) + m; w.minutes = (w.minutes || 0) + m; } save(true); };
+}
+function shrinkImage(file) {
+  return new Promise((res) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const max = 1400, k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement("canvas"); c.width = img.width * k; c.height = img.height * k; c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.85)); };
+    img.src = url;
+  });
+}
+
+// ---------- prompts for Claude ----------
+const DEFAULT_RULES = `- Mark strictly against the official public IELTS Writing band descriptors (updated May 2023). No inflation. If between two bands, give the lower.
+- Give a band for each of the four criteria, each with one short exact quote from the essay as evidence.
+- Give an overall half-band range (e.g. 6.0 to 6.5) and a confidence level (low, medium, high).
+- Give the top 3 fixes only, the three that would raise the band most. At most one short example each.
+- Never rewrite the essay or any full paragraph.
+- Penalise memorised or off-topic language, under-length answers and missing overview (Task 1) or unclear position (Task 2) as the descriptors require.`;
+
+function markPrompt(w, vi) {
+  const v = w.versions[vi]; const crit = CRIT[w.task];
+  const rules = (S.settings.markRules || "").trim() || DEFAULT_RULES;
+  return `You are an experienced IELTS Writing examiner. Mark my IELTS Academic Writing Task ${w.task}.
+
+MARK RULES
+${rules}
+
+${w.task === 1 ? "The chart/diagram is attached as an image (or described in the prompt).\n\n" : ""}TASK ${w.task} PROMPT${w.type ? " (" + ((w.task === 1 ? TYPES1 : TYPES2)[w.type] || w.type) + ")" : ""}
+${w.prompt || "(no prompt given)"}
+
+MY ${w.task === 1 ? "REPORT" : "ESSAY"} (${words(v.text)} words${w.timedWords != null ? ", written under exam timing" : ""})
+"""
+${v.text}
+"""
+
+OUTPUT FORMAT
+Reply with ONLY one JSON code block, no other text, matching this shape exactly:
+\`\`\`json
+{
+  "criteria": [
+${crit.map(([c, n]) => `    {"code": "${c}", "name": "${n}", "band": 6.0, "evidence": "short exact quote from my text", "means": "one or two sentences: what this band means for my text", "next_band": "what the next band up needs, based on the official descriptors"}`).join(",\n")}
+  ],
+  "overall": {"low": 6.0, "high": 6.5, "confidence": "medium", "note": "one sentence"},
+  "fixes": [
+    {"n": 1, "criterion": "CC", "quote": "the exact sentence or phrase from my text, copied character for character", "problem": "what is wrong", "how": "how to fix it", "example": "one short example, or empty"}
+  ],
+  "study_card": {
+    "topic": "the subject behind the prompt to read about",
+    "search_terms": ["3 to 5 search terms"],
+    "vocabulary": [{"item": "word or collocation", "note": "meaning or correct use; say if I misused it"}],
+    "grammar": {"topic": "one grammar point", "why": "drawn from my top error"},
+    "books": "which Collins Writing for IELTS task type and which Cambridge Grammar/Vocabulary for IELTS topic to look at. No unit numbers unless I gave you the contents."
+  },
+  "error_log": [
+    {"skill": "W${w.task}-GRA", "wrote": "what I wrote", "better": "better version", "tag": "short pattern tag"}
+  ]
+}
+\`\`\`
+Rules for the JSON: exactly 3 fixes; 5 to 8 vocabulary items; 3 to 6 error_log rows; bands are numbers in steps of 0.5; every "quote" must appear exactly in my text so it can be highlighted.`;
+}
+
+function recheckPrompt(w, vi) {
+  const prev = w.versions[vi - 1], cur = w.versions[vi];
+  const pm = findMarkFor(w, vi - 1);
+  return `You are an experienced IELTS Writing examiner. Recheck my revised IELTS Academic Writing Task ${w.task}. Mark strictly, no inflation, and do not rewrite the text.
+
+MARK RULES
+${(S.settings.markRules || "").trim() || DEFAULT_RULES}
+
+TASK PROMPT
+${w.prompt}
+
+PREVIOUS VERSION (v${vi})
+"""
+${prev.text}
+"""
+
+PREVIOUS MARKING
+Bands: ${pm ? pm.criteria.map(c => c.code + " " + c.band).join(", ") + "; overall " + pm.overall.low + " to " + pm.overall.high : "(none)"}
+Fixes:
+${pm ? pm.fixes.map(f => `${f.n}. [${f.criterion}] "${f.quote}": ${f.problem} ${f.how}`).join("\n") : "(none)"}
+
+REVISED VERSION (v${vi + 1}, ${words(cur.text)} words)
+"""
+${cur.text}
+"""
+
+Reply with ONLY one JSON code block:
+\`\`\`json
+{
+  "fixes": [{"n": 1, "landed": "yes | partly | no", "comment": "one sentence"}],
+  "criteria": [${CRIT[w.task].map(([c]) => `{"code": "${c}", "band": 6.0, "evidence": "short exact quote from v${vi + 1}"}`).join(", ")}],
+  "overall": {"low": 6.0, "high": 6.5, "confidence": "medium", "note": "one sentence"},
+  "band_moves": "does the overall band move, and why, in one or two sentences",
+  "new_fixes": [{"n": 1, "criterion": "LR", "quote": "exact text from v${vi + 1}", "problem": "...", "how": "...", "example": ""}]
+}
+\`\`\`
+Give at most 3 new_fixes, for the next revision.`;
+}
+function findMarkFor(w, vi) { const v = w.versions[vi]; if (!v) return null; if (v.recheck && v.recheck.parsed) { const r = v.recheck.parsed; return { criteria: r.criteria || [], overall: r.overall || {}, fixes: r.new_fixes || [] }; } return v.mark && v.mark.parsed; }
+
+function parseReply(raw) {
+  let s = raw.trim();
+  const m = s.match(/```(?:json)?\s*([\s\S]*?)```/); if (m) s = m[1];
+  const a = s.indexOf("{"), b = s.lastIndexOf("}"); if (a < 0 || b < 0) throw new Error("No JSON object found. Paste Claude's whole reply.");
+  s = s.slice(a, b + 1).replace(/[\u201c\u201d]/g, '"');
+  return JSON.parse(s);
+}
+
+// ---------- Mark and revise ----------
+function highlight(text, fixes) {
+  const norm = s => s.replace(/\s+/g, " ").trim();
+  const ranges = [];
+  (fixes || []).forEach(f => {
+    if (!f.quote) return;
+    let i = text.indexOf(f.quote);
+    if (i < 0) { // try loose match ignoring whitespace differences and case
+      const q = norm(f.quote).toLowerCase(); const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+"), "i"); const mm = re.exec(text); if (mm) { i = mm.index; ranges.push([i, i + mm[0].length, f.n]); return; }
+      const short = q.slice(0, 40); const re2 = new RegExp(short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+"), "i"); const m2 = re2.exec(text); if (m2) ranges.push([m2.index, m2.index + m2[0].length, f.n]);
+      return;
+    }
+    ranges.push([i, i + f.quote.length, f.n]);
+  });
+  ranges.sort((a, b) => a[0] - b[0]);
+  let out = "", pos = 0;
+  ranges.forEach(([a, b, n]) => { if (a < pos) return; out += esc(text.slice(pos, a)) + `<mark class="fix" data-n="${n}">${esc(text.slice(a, b))}<sup>${n}</sup></mark>`; pos = b; });
+  return out + esc(text.slice(pos));
+}
+function wordDiff(a, b) {
+  const A = a.split(/(\s+)/), B = b.split(/(\s+)/), n = A.length, m = B.length;
+  if (n * m > 4e6) return esc(b);
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  let i = 0, j = 0, out = "";
+  while (i < n && j < m) { if (A[i] === B[j]) { out += esc(A[i]); i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) { out += `<del>${esc(A[i])}</del>`; i++; } else { out += `<ins>${esc(B[j])}</ins>`; j++; } }
+  while (i < n) out += `<del>${esc(A[i++])}</del>`; while (j < m) out += `<ins>${esc(B[j++])}</ins>`;
+  return out;
+}
+function studyCardHtml(sc, w) {
+  if (!sc) return "";
+  return `<div class="card"><h2>Study card ${w ? `<span class="muted small">from <a href="#mark/${w.id}">Task ${w.task}${w.topic ? ", " + esc(w.topic) : ""}</a></span>` : ""}</h2>
+    <div class="row">
+      <div class="grow"><h3>Topic to read</h3><p>${esc(sc.topic)}</p><p class="small">${(sc.search_terms || []).map(t => `<span class="pill">${esc(t)}</span>`).join(" ")}</p>
+        <h3>Grammar</h3><p><b>${esc(sc.grammar && sc.grammar.topic)}</b><br><span class="muted small">${esc(sc.grammar && sc.grammar.why)}</span></p>
+        <h3>Books</h3><p class="small">${esc(sc.books)}</p></div>
+      <div class="grow"><h3>Vocabulary</h3>${(sc.vocabulary || []).map(v => `<div class="small" style="margin-bottom:4px"><b>${esc(v.item)}</b>: ${esc(v.note)}</div>`).join("")}</div>
+    </div></div>`;
+}
+function errorLogRows(rows, date) { return (rows || []).map(r => `| ${date} | ${r.skill || ""} | ${r.wrote || ""} | ${r.better || ""} | ${r.tag || ""} |`).join("\n"); }
+function errorLogTsv(rows, date) { return (rows || []).map(r => [date, r.skill, r.wrote, r.better, r.tag].map(x => String(x || "").replace(/\t|\n/g, " ")).join("\t")).join("\n"); }
+
+function viewMark(app, id) {
+  const w = getW(id);
+  if (!w) { app.innerHTML = `<div class="card">Writing not found.</div>`; return; }
+  let vi = w.versions.length - 1;
+  if (location.hash.split("/")[2]) vi = Math.min(+location.hash.split("/")[2], vi);
+  const v = w.versions[vi];
+  const isRecheck = vi > 0;
+  const result = isRecheck ? v.recheck : v.mark;
+  const parsed = result && result.parsed;
+  const vTabs = w.versions.length > 1 ? `<div class="tabs">${w.versions.map((x, i) => `<button data-vi="${i}" class="${i === vi ? "on" : ""}">v${i + 1}</button>`).join("")}</div>` : "";
+  const prevMark = isRecheck ? findMarkFor(w, vi - 1) : null;
+  const fixesToShow = parsed ? (isRecheck ? (parsed.new_fixes || []) : parsed.fixes) : [];
+
+  let left = `<div class="card"><h2>Your ${w.task === 1 ? "report" : "essay"}, v${vi + 1} <span class="muted small">${words(v.text)} words</span></h2>
+    <div class="prompt-text small" style="margin-bottom:12px">${esc(w.prompt)}</div>
+    <div class="essay-view" id="essay">${highlight(v.text, fixesToShow)}</div></div>`;
+  if (isRecheck) left += `<div class="card"><h2>Changes v${vi} to v${vi + 1}</h2><div class="essay-view diff">${wordDiff(w.versions[vi - 1].text, v.text)}</div></div>`;
+
+  let right = "";
+  if (!parsed) {
+    right = `<div class="card"><h2>${isRecheck ? "Recheck" : "Mark"} with Claude</h2>
+      <p><b>1.</b> Copy the ${isRecheck ? "recheck" : "marking"} prompt and paste it into your IELTS Claude Project.${w.task === 1 && !isRecheck ? " Attach your chart photo too." : ""}</p>
+      <p><button class="primary" id="cp">Copy ${isRecheck ? "recheck" : "marking"} prompt</button></p>
+      <p><b>2.</b> Paste Claude's whole reply here.</p>
+      <textarea id="reply" rows="8" placeholder="Paste the reply with the JSON block">${esc(result && result.raw || "")}</textarea>
+      <p><button class="primary" id="show">Show ${isRecheck ? "recheck" : "marking"}</button></p>
+      <div class="err" id="err"></div></div>`;
+  } else {
+    const crit = parsed.criteria || [];
+    if (isRecheck) {
+      right += `<div class="card"><h2>Did the fixes land?</h2>${(parsed.fixes || []).map(f => { const pf = prevMark && (prevMark.fixes || []).find(x => x.n === f.n); return `<div class="small" style="margin-bottom:6px"><span class="num">${f.n}</span><span class="landed-${esc((f.landed || "").split(" ")[0])}">${esc(f.landed)}</span>${pf ? ` <span class="muted">(${esc(pf.criterion)}: ${esc(pf.problem)})</span>` : ""}<br>${esc(f.comment)}</div>`; }).join("")}
+        <h3>Band movement</h3><p>${esc(parsed.band_moves)}</p></div>`;
+    }
+    right += `<div class="card"><h2>Overall <span class="band">${parsed.overall ? esc(parsed.overall.low) + (parsed.overall.high != parsed.overall.low ? " to " + esc(parsed.overall.high) : "") : ""}</span></h2>
+      <p class="small"><span class="pill ${parsed.overall && parsed.overall.confidence === "high" ? "sage" : "mauve"}">${esc(parsed.overall && parsed.overall.confidence)} confidence</span> ${esc(parsed.overall && parsed.overall.note)}</p>
+      ${crit.map(c => { const before = prevMark && (prevMark.criteria || []).find(x => x.code === c.code); return `<div class="crit"><span class="band">${esc(c.band)}${before && before.band != c.band ? ` <span class="small muted">(was ${esc(before.band)})</span>` : ""}</span><b>${esc(c.name || (CRIT[w.task].find(x => x[0] === c.code) || [, c.code])[1])}</b>
+        ${c.evidence ? `<div class="quote small">"${esc(c.evidence)}"</div>` : ""}
+        ${c.means ? `<div class="small" style="margin-top:4px">${esc(c.means)}</div>` : ""}
+        ${c.next_band ? `<div class="small muted" style="margin-top:4px"><b>Next band up:</b> ${esc(c.next_band)}</div>` : ""}</div>`; }).join("")}
+    </div>
+    <div class="card"><h2>${isRecheck ? "Next fixes" : "Top 3 fixes"}</h2>${fixesToShow.map(f => `<div class="fixcard" data-n="${f.n}"><span class="num">${f.n}</span><span class="pill">${esc(f.criterion)}</span> ${esc(f.problem)}<div class="small" style="margin-top:4px">${esc(f.how)}</div>${f.example ? `<div class="small muted" style="margin-top:4px">e.g. ${esc(f.example)}</div>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}</div>
+    <div class="card"><button class="primary" id="revise">Revise into v${w.versions.length + 1}</button> <button id="redo">Paste a different reply</button></div>`;
+  }
+
+  const firstParsed = !isRecheck && parsed;
+  const below = firstParsed ? studyCardHtml(parsed.study_card) + `<div class="card"><h2>Error Log rows</h2>
+      <pre class="small" style="white-space:pre-wrap;background:var(--s50);padding:10px;border-radius:6px">| Date | Skill | What I wrote | Better version | Pattern tag |\n${esc(errorLogRows(parsed.error_log, dayKey(new Date(v.createdAt))))}</pre>
+      <button id="cpLog">Copy as table rows</button> <button id="cpTsv">Copy for a spreadsheet</button></div>` : "";
+
+  app.innerHTML = `<h1>Mark and revise <span class="pill">Task ${w.task}</span> ${w.type ? `<span class="pill sage">${esc((w.task === 1 ? TYPES1 : TYPES2)[w.type] || w.type)}</span>` : ""}</h1>
+    ${vTabs}<div class="row"><div class="grow">${left}</div><div class="grow">${right}</div></div>${below}`;
+
+  $$(".tabs button").forEach(b => b.onclick = () => { location.hash = `mark/${w.id}/${b.dataset.vi}`; });
+  if ($("#cp")) $("#cp").onclick = () => copy(isRecheck ? recheckPrompt(w, vi) : markPrompt(w, vi));
+  if ($("#show")) $("#show").onclick = () => {
+    const raw = $("#reply").value;
+    try {
+      const p = parseReply(raw);
+      if (!isRecheck && (!p.criteria || !p.fixes)) throw new Error("The JSON is missing \"criteria\" or \"fixes\".");
+      if (isRecheck && !p.fixes) throw new Error("The JSON is missing \"fixes\".");
+      if (isRecheck) v.recheck = { raw, parsed: p, at: new Date().toISOString() }; else v.mark = { raw, parsed: p, at: new Date().toISOString() };
+      w.updatedAt = new Date().toISOString(); save(true); viewMark(app, id);
+    } catch (e) { $("#err").textContent = "Could not read the reply: " + e.message; if (isRecheck) v.recheck = { raw }; else v.mark = { raw }; save(); }
+  };
+  if ($("#redo")) $("#redo").onclick = () => { if (isRecheck) v.recheck = { raw: v.recheck.raw }; else v.mark = { raw: v.mark.raw }; save(); viewMark(app, id); };
+  if ($("#revise")) $("#revise").onclick = () => {
+    if (vi !== w.versions.length - 1) { location.hash = "write/" + w.id; return; }
+    w.versions.push({ text: v.text, createdAt: new Date().toISOString() }); w.updatedAt = new Date().toISOString(); save(true);
+    location.hash = "write/" + w.id;
+  };
+  $$(".fixcard").forEach(c => c.onclick = () => { const m = $(`mark.fix[data-n="${c.dataset.n}"]`); if (!m) return toast("That quote was not found in the text"); m.scrollIntoView({ behavior: "smooth", block: "center" }); m.classList.add("flash"); setTimeout(() => m.classList.remove("flash"), 1200); });
+  $$("mark.fix").forEach(m => m.onclick = () => { const c = $(`.fixcard[data-n="${m.dataset.n}"]`); if (c) c.scrollIntoView({ behavior: "smooth", block: "center" }); });
+  if ($("#cpLog")) { const d = dayKey(new Date(v.createdAt)); $("#cpLog").onclick = () => copy(errorLogRows(parsed.error_log, d)); $("#cpTsv").onclick = () => copy(errorLogTsv(parsed.error_log, d)); }
+}
+
+// ---------- Library ----------
+function viewLibrary(app) {
+  const f = viewLibrary.f || (viewLibrary.f = { task: "", type: "", q: "" });
+  const list = S.writings.filter(w => (!f.task || String(w.task) === f.task) && (!f.type || w.type === f.type) &&
+    (!f.q || (w.topic + " " + w.prompt).toLowerCase().includes(f.q.toLowerCase()))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const allTypes = Object.assign({}, TYPES1, TYPES2);
+  app.innerHTML = `<h1>Library <span class="muted small">${S.writings.length} writings</span></h1>
+  <div class="card"><div class="bar">
+    <select id="fTask"><option value="">All tasks</option><option value="1">Task 1</option><option value="2">Task 2</option></select>
+    <select id="fType"><option value="">All types</option>${Object.entries(allTypes).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+    <input id="fQ" placeholder="Search topic or prompt" value="${esc(f.q)}">
+  </div>
+  <table class="lib"><tr><th>Date</th><th>Task</th><th>Type / topic</th><th>Prompt</th><th>Words</th><th>Versions</th><th>Band</th></tr>
+  ${list.map(w => { const fm = firstMark(w), lm = lastMark(w); const b = o => o && o.overall ? (o.overall.low == o.overall.high ? o.overall.low : o.overall.low + "-" + o.overall.high) : ""; return `<tr data-id="${w.id}" data-m="${fm ? 1 : 0}"><td>${fmtDate(w.createdAt)}</td><td>${w.task}</td><td class="small">${esc(allTypes[w.type] || "")}<br><span class="muted">${esc(w.topic)}</span></td><td class="small">${esc((w.prompt || "").slice(0, 90))}</td><td>${words(latest(w).text)}</td><td>${w.versions.length}</td><td>${fm ? `<b>${b(fm)}</b>${lm !== fm ? ` &rarr; <b>${b(lm)}</b>` : ""}` : '<span class="muted">draft</span>'}</td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">Nothing yet.</td></tr>`}
+  </table></div>`;
+  $("#fTask").value = f.task; $("#fType").value = f.type;
+  $("#fTask").onchange = e => { f.task = e.target.value; viewLibrary(app); };
+  $("#fType").onchange = e => { f.type = e.target.value; viewLibrary(app); };
+  $("#fQ").onchange = e => { f.q = e.target.value; viewLibrary(app); };
+  $$("tr[data-id]").forEach(r => r.onclick = () => { location.hash = (r.dataset.m === "1" ? "mark/" : "write/") + r.dataset.id; });
+}
+
+// ---------- Criteria ----------
+function viewCriteria(app) {
+  const C = [
+    ["Task Response (T2) / Task Achievement (T1)", [
+      ["5", "Addresses the task only partly. Position or overview may be unclear; ideas limited, not well developed, some irrelevant detail."],
+      ["6", "Addresses all parts, but some more fully than others. Relevant position (T2) or an overview with appropriate data (T1), but conclusions may be unclear or repetitive; some ideas underdeveloped."],
+      ["7", "Addresses all parts. Clear position throughout (T2) or a clear overview of main trends (T1). Main ideas extended and supported, though some may over-generalise or lack focus."],
+      ["8", "Sufficiently addresses all parts. Well-developed response with relevant, extended and supported ideas; only occasional lapses in content or detail."]]],
+    ["Coherence and Cohesion", [
+      ["5", "Some organisation but no clear progression. Linking devices inadequate, inaccurate or overused; paragraphing may be missing or illogical."],
+      ["6", "Arranges information coherently with overall progression. Cohesive devices used, but some mechanical or faulty; referencing not always clear; paragraphing not always logical."],
+      ["7", "Logically organised with clear progression. A range of cohesive devices, with some under- or over-use. Each paragraph has a clear central topic."],
+      ["8", "Sequences information and ideas logically. Manages all aspects of cohesion well; paragraphing used sufficiently and appropriately."]]],
+    ["Lexical Resource", [
+      ["5", "Limited range, minimally adequate. Noticeable errors in spelling and word formation that may cause difficulty for the reader."],
+      ["6", "Adequate range for the task. Attempts less common words, with some inaccuracy. Some spelling or word formation errors that do not impede communication."],
+      ["7", "Enough range for some flexibility and precision. Uses less common items with some awareness of style and collocation. Occasional errors in word choice, spelling or formation."],
+      ["8", "Wide range used fluently and flexibly to convey precise meanings. Skilful use of uncommon items, with occasional inaccuracies in word choice and collocation. Rare spelling errors."]]],
+    ["Grammatical Range and Accuracy", [
+      ["5", "Limited range of structures. Attempts complex sentences, but these are less accurate than simple ones. Frequent errors; punctuation may be faulty."],
+      ["6", "Mix of simple and complex forms. Some errors in grammar and punctuation, but they rarely reduce communication."],
+      ["7", "Variety of complex structures. Frequent error-free sentences. Good control, though a few errors remain."],
+      ["8", "Wide range of structures. Most sentences error-free. Only very occasional errors or inappropriacies."]]]];
+  app.innerHTML = `<h1>Criteria at bands 5 to 8</h1>
+  <p class="muted">Short summaries in plain words, for quick reference. The official wording is in the <a href="https://ielts.org/cdn/ielts-downloadable-assets/ielts-guidance-and-support/ielts-guides/ielts-writing-band-descriptors.pdf" target="_blank">IELTS Writing band descriptors (PDF)</a>. Each criterion is 25% of the band, and Task 2 counts twice as much as Task 1.</p>
+  ${C.map(([n, rows]) => `<div class="card"><h2>${n}</h2>${rows.map(([b, t]) => `<div class="crit"><span class="band">${b}</span>${esc(t)}</div>`).join("")}</div>`).join("")}`;
+}
+
+// ---------- Settings ----------
+function viewSettings(app) {
+  const st = S.settings;
+  app.innerHTML = `<h1>Settings</h1>
+  <div class="card"><h2>MARK rules</h2><p class="muted small">Paste your MARK rules from your Claude Project. They go at the top of every marking prompt. Leave empty to use the built-in strict rules.</p>
+    <textarea id="rules" rows="10" placeholder="${esc(DEFAULT_RULES)}">${esc(st.markRules)}</textarea></div>
+  <div class="card"><h2>Goal</h2><div class="row">
+    <div class="field"><label>Exam date</label><input type="date" id="exam" value="${esc(st.examDate)}"></div>
+    <div class="field"><label>Target band</label><input id="target" value="${esc(st.targetBand)}" size="5"></div>
+    <div class="field"><label>Accent colour</label><input type="color" id="mauve" value="${esc(st.mauve)}"></div></div></div>
+  <div class="card"><h2>Backup</h2><p class="muted small">Everything is stored in this browser only. Export a backup file regularly and keep it in your private repo, for example in a <code>backups/</code> folder.</p>
+    <button class="primary" id="exp">Export backup</button> <label class="btn" style="display:inline-block;margin:0;font-weight:400;font-size:15px">Import backup<input type="file" id="imp" accept=".json" hidden></label>
+    <p class="muted small" id="info"></p></div>`;
+  const set = (k, v) => { st[k] = v; save(); toast("Saved"); };
+  $("#rules").onchange = e => set("markRules", e.target.value);
+  $("#exam").onchange = e => set("examDate", e.target.value);
+  $("#target").onchange = e => set("targetBand", e.target.value);
+  $("#mauve").oninput = e => { st.mauve = e.target.value; applyTheme(); save(); };
+  $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `ielts-backup-${dayKey()}.json`; a.click(); };
+  $("#imp").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const d = JSON.parse(await f.text()); if (!d.writings || !d.activity) throw new Error("Not a backup file");
+      if (!confirm(`Replace current data (${S.writings.length} writings) with the backup (${d.writings.length} writings)?`)) return;
+      S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); await save(true); applyTheme(); toast("Backup restored"); viewSettings(app);
+    } catch (err) { toast("Import failed: " + err.message); }
+  };
+  $("#info").textContent = `${S.writings.length} writings stored.`;
+}
+function applyTheme() { document.documentElement.style.setProperty("--mauve", S.settings.mauve || "#9b7a95"); }
+
+// ---------- boot ----------
+window.addEventListener("hashchange", route);
+window.addEventListener("beforeunload", () => { if (cleanup) cleanup(); });
+idbGet("state").then(d => { if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); })
+  .catch(e => { $("#app").innerHTML = `<div class="card err">Could not open browser storage: ${esc(e.message)}</div>`; });
+window.__ielts = { get state() { return S; }, markPrompt, recheckPrompt, parseReply };
+})();

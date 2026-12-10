@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IELTS Writing Room</title>
+<style>
+:root {
+  --sage: #779970; --sage-d: #5e7d58; --sage-l: #e7efe5;
+  --mauve: #9b7a95; --mauve-l: #f3ecf2;
+  --s900: #1e293b; --s700: #334155; --s500: #64748b; --s300: #cbd5e1; --s200: #e2e8f0; --s100: #f1f5f9; --s50: #f8fafc;
+  --warn: #b45309; --bad: #b91c1c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--s900); background: var(--s50); }
+header { display: flex; align-items: center; gap: 20px; padding: 10px 24px; background: #fff; border-bottom: 1px solid var(--s200); position: sticky; top: 0; z-index: 5; }
+header .brand { font-weight: 700; color: var(--sage-d); letter-spacing: .2px; }
+header nav { display: flex; gap: 4px; flex-wrap: wrap; }
+header nav a { text-decoration: none; color: var(--s700); padding: 6px 12px; border-radius: 6px; }
+header nav a.on { background: var(--sage-l); color: var(--sage-d); font-weight: 600; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 22px; margin: 0 0 16px; } h2 { font-size: 17px; margin: 0 0 10px; } h3 { font-size: 15px; margin: 0 0 6px; }
+.card { background: #fff; border: 1px solid var(--s200); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.grow { flex: 1 1 0; min-width: 300px; }
+.muted { color: var(--s500); } .small { font-size: 13px; }
+button, .btn { font: inherit; cursor: pointer; border: 1px solid var(--s300); background: #fff; color: var(--s900); padding: 7px 14px; border-radius: 7px; text-decoration: none; display: inline-block; }
+button:hover, .btn:hover { border-color: var(--sage); }
+button.primary, .btn.primary { background: var(--sage); border-color: var(--sage); color: #fff; }
+button.primary:hover { background: var(--sage-d); }
+button.accent { background: var(--mauve); border-color: var(--mauve); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+input, select, textarea { font: inherit; border: 1px solid var(--s300); border-radius: 7px; padding: 7px 10px; background: #fff; color: var(--s900); }
+textarea { width: 100%; resize: vertical; }
+label { font-size: 13px; color: var(--s700); display: block; margin-bottom: 4px; font-weight: 600; }
+.field { margin-bottom: 12px; }
+.pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--s100); color: var(--s700); margin-right: 4px; }
+.pill.sage { background: var(--sage-l); color: var(--sage-d); } .pill.mauve { background: var(--mauve-l); color: var(--mauve); }
+/* heatmap */
+.heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 13px); grid-auto-columns: 13px; gap: 3px; overflow-x: auto; padding-bottom: 4px; }
+.heat div { width: 13px; height: 13px; border-radius: 3px; background: var(--s200); }
+.heat .l1 { background: #cfdccb; } .heat .l2 { background: #a7bfa1; } .heat .l3 { background: var(--sage); } .heat .l4 { background: #4d6948; }
+.heat .today { outline: 2px solid var(--mauve); }
+.stat { font-size: 28px; font-weight: 700; color: var(--sage-d); }
+/* writing room */
+.editor { font: 16px/1.7 Arial, Helvetica, sans-serif; min-height: 420px; padding: 14px; border: 1px solid var(--s300); border-radius: 4px; }
+.editor[readonly] { background: var(--s100); }
+.bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.wc { font-weight: 600; } .wc.low { color: var(--warn); }
+.timer { font: 600 18px ui-monospace, monospace; padding: 4px 10px; border-radius: 6px; background: var(--s100); }
+.timer.done { background: #fee2e2; color: var(--bad); }
+.prompt-text { white-space: pre-wrap; background: var(--s50); border-left: 3px solid var(--sage); padding: 10px 12px; border-radius: 4px; }
+.chart { margin-top: 10px; } .chart img { max-width: 100%; border-radius: 6px; border: 1px solid var(--s200); }
+table.data { border-collapse: collapse; margin-top: 8px; } table.data td, table.data th { border: 1px solid var(--s300); padding: 6px 12px; text-align: center; }
+/* marking */
+.essay-view { font: 16px/1.8 Arial, Helvetica, sans-serif; white-space: pre-wrap; }
+mark.fix { background: #f6e7f3; border-bottom: 2px solid var(--mauve); padding: 1px 0; cursor: pointer; }
+mark.fix sup { color: var(--mauve); font-weight: 700; margin-left: 2px; font-family: system-ui; }
+mark.fix.flash { background: #e9c9e3; }
+.crit { border-left: 4px solid var(--sage); padding: 8px 12px; margin-bottom: 10px; background: var(--s50); border-radius: 4px; }
+.band { font-weight: 700; font-size: 18px; color: var(--sage-d); float: right; }
+.quote { font-style: italic; color: var(--s700); }
+.fixcard { border: 1px solid var(--s200); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.fixcard:hover { border-color: var(--mauve); }
+.num { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--mauve); color: #fff; text-align: center; font-weight: 700; font-size: 13px; line-height: 22px; margin-right: 6px; }
+.diff ins { background: #dcfce7; text-decoration: none; } .diff del { background: #fee2e2; }
+.landed-yes { color: var(--sage-d); font-weight: 700; } .landed-partly { color: var(--warn); font-weight: 700; } .landed-no { color: var(--bad); font-weight: 700; }
+.steps { counter-reset: s; } .steps > .card { position: relative; }
+table.lib { width: 100%; border-collapse: collapse; } table.lib td, table.lib th { padding: 8px; border-bottom: 1px solid var(--s200); text-align: left; } table.lib tr:hover td { background: var(--s50); cursor: pointer; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--s900); color: #fff; padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
+.toast.show { opacity: 1; }
+.err { color: var(--bad); white-space: pre-wrap; }
+.tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.tabs button.on { background: var(--sage-l); border-color: var(--sage); color: var(--sage-d); font-weight: 600; }
+@media (max-width: 760px) { main { padding: 12px; } header { padding: 8px 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">IELTS Writing Room</span>
+  <nav id="nav">
+    <a href="#today" data-v="today">Today</a>
+    <a href="#library" data-v="library">Library</a>
+    <a href="#criteria" data-v="criteria">Criteria</a>
+    <a href="#settings" data-v="settings">Settings</a>
+  </nav>
+</header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<script src="bank.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
