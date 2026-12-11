@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.0 (2026-12-11)
+- Private Cambridge prompt bank loaded from the data repo, with book/test/page citations, Copy figure, and books 18 and 19 locked until unlocked.
+
 ## 1.2.0 (2026-12-10)
 - Book contents (Grammar for IELTS, Vocabulary for IELTS, Collocations in Use) built in. The MARK prompt lists them, so the study card names exact units and pages.
 - Topic units and Task 1 / Task 2 essentials on every study card.

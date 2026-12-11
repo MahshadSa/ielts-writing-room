@@ -64,6 +64,13 @@ const TYPES1 = { "line": "Line graph", "bar": "Bar chart", "pie": "Pie chart", "
 const CRIT = { 1: [["TA", "Task Achievement"], ["CC", "Coherence and Cohesion"], ["LR", "Lexical Resource"], ["GRA", "Grammatical Range and Accuracy"]],
                2: [["TR", "Task Response"], ["CC", "Coherence and Cohesion"], ["LR", "Lexical Resource"], ["GRA", "Grammatical Range and Accuracy"]] };
 const getW = id => S.writings.find(w => w.id === id);
+// Private Cambridge prompt bank: loaded from the private data repo (or an imported file), never shipped with the app.
+let CAM = { items: [], images: {} };
+const camVisible = it => S.settings.unlockLate || !(it.book >= 18);
+const camFind = (book, test, task) => CAM.items.find(it => it.book == book && it.test == test && it.task == task && camVisible(it));
+const camById = id => CAM.items.find(it => it.id === id);
+const camImg = it => it && (it.imageData || CAM.images[it.image] || "");
+const cite = it => it ? `Cambridge IELTS ${it.book} Academic, Test ${it.test}, Writing Task ${it.task}${it.page ? ", p. " + it.page : ""}` : "";
 const latest = w => w.versions[w.versions.length - 1];
 function lastMark(w) { for (let i = w.versions.length - 1; i >= 0; i--) { const v = w.versions[i]; if (v.recheck && v.recheck.parsed && v.recheck.parsed.overall) return v.recheck.parsed; if (v.mark && v.mark.parsed) return v.mark.parsed; } return null; }
 function firstMark(w) { for (const v of w.versions) if (v.mark && v.mark.parsed) return v.mark.parsed; return null; }
@@ -232,12 +239,30 @@ function viewWrite(app, id) {
   function touch() { w.updatedAt = new Date().toISOString(); save(); $("#saved").textContent = "Saved " + new Date().toLocaleTimeString(); }
   function renderSrc() {
     const s = w.source; let h = "";
-    if (s === "cambridge") h = `<div class="row" style="gap:10px"><div class="field"><label>Book</label><input id="book" type="number" min="1" max="20" value="${esc(w.book)}" placeholder="11-19" style="width:80px"></div><div class="field"><label>Test</label><input id="test" type="number" min="1" max="4" value="${esc(w.test)}" style="width:80px"></div></div>${task === 1 ? `<div class="muted small field">Take a phone photo of the chart and add it below. When you mark, attach the same photo in Claude.</div>` : ""}`;
+    if (s === "cambridge") {
+      const avail = CAM.items.filter(it => it.task === task && camVisible(it));
+      const byBook = {}; avail.forEach(it => (byBook[it.book] = byBook[it.book] || []).push(it.test));
+      const used = new Set(S.writings.filter(x => x.id !== w.id).map(x => x.camId));
+      h = `<div class="row" style="gap:10px"><div class="field"><label>Book</label><input id="book" type="number" min="1" max="20" value="${esc(w.book)}" placeholder="11-19" style="width:80px"></div><div class="field"><label>Test</label><input id="test" type="number" min="1" max="4" value="${esc(w.test)}" style="width:80px"></div></div>
+      ${avail.length ? `<div class="field small"><label>In your prompt bank</label>${Object.keys(byBook).sort((a, b) => a - b).map(b => `<div style="margin-bottom:4px">Book ${b}: ${byBook[b].sort().map(t => { const it = camFind(b, t, task); return `<button class="small camPick" data-id="${it.id}" style="padding:2px 9px;margin:0 2px 2px 0${used.has(it.id) ? ";opacity:.55" : ""}" title="${used.has(it.id) ? "already written" : ""}">Test ${t}</button>`; }).join("")}</div>`).join("")}<span class="muted">Faded tests are ones you've already written.</span></div>`
+        : `<div class="muted small field">${CAM.items.length ? "No Task " + task + " prompts in your bank yet." : "Your Cambridge prompt bank loads from your private data repo once this device is connected (Settings)."} You can also type the prompt${task === 1 ? " and add a photo of the chart" : ""}.</div>`}`;
+    }
     if (s === "bank") h = `<div class="field"><label>Pick a prompt</label><select id="bank" style="width:100%"><option value="">Choose</option>${bankList.map(b => `<option value="${b.id}">${esc((types[b.type] || b.type) + " / " + b.topic + ": " + b.text.slice(0, 60))}...</option>`).join("")}</select></div><div class="field"><button id="surprise" class="accent">Surprise me</button> <span class="muted small">avoids topics you used recently</span></div>`;
     if (s === "other") h = `<div class="muted small field">Free official practice: <a href="https://takeielts.britishcouncil.org/prepare/free-practice-tests" target="_blank">British Council tests</a>, <a href="https://takeielts.britishcouncil.org/take-ielts/prepare/computer-delivered-ielts/familiarisation-test" target="_blank">computer familiarisation test</a>, <a href="https://ielts.idp.com/about/ielts-familiarisation-tests" target="_blank">IDP familiarisation</a>. More on the <a href="#resources">Resources</a> page.</div>`;
     $("#srcExtra").innerHTML = h;
-    if ($("#book")) { $("#book").oninput = e => { w.book = e.target.value; touch(); }; $("#test").oninput = e => { w.test = e.target.value; touch(); }; }
+    if ($("#book")) {
+      const tryCam = () => { const it = camFind(w.book, w.test, task); if (it && w.camId !== it.id && (!w.prompt.trim() || w.camId)) applyCam(it); };
+      $("#book").oninput = e => { w.book = e.target.value; touch(); tryCam(); }; $("#test").oninput = e => { w.test = e.target.value; touch(); tryCam(); };
+      $$(".camPick").forEach(b => b.onclick = () => applyCam(camById(b.dataset.id)));
+    }
     if ($("#bank")) { $("#bank").value = w.bankId; $("#bank").onchange = e => applyBank(e.target.value); $("#surprise").onclick = surprise; }
+  }
+  function applyCam(it) {
+    if (!it) return;
+    Object.assign(w, { camId: it.id, book: String(it.book), test: String(it.test), prompt: it.text, type: it.type || w.type, topic: it.topic || w.topic, cite: cite(it) });
+    $("#prompt").value = w.prompt; $("#type").value = w.type; $("#topic").value = w.topic;
+    if ($("#book")) { $("#book").value = w.book; $("#test").value = w.test; }
+    renderChart(); touch();
   }
   function applyBank(bid) {
     const b = bankList.find(x => x.id === bid); w.bankId = bid;
@@ -257,11 +282,15 @@ function viewWrite(app, id) {
     let h = "";
     const b = w.source === "bank" && bankList.find(x => x.id === w.bankId);
     if (b && b.chart) h += chartSvg(b.chart);
+    const ci = w.source === "cambridge" && w.camId && camById(w.camId);
+    if (ci && camImg(ci)) h += `<img src="${camImg(ci)}" alt="Task 1 figure">`;
+    if (w.cite && w.source === "cambridge") h += `<div class="muted small" style="margin-top:6px">Source: ${esc(w.cite)}</div>`;
     if (w.image) h += `<img src="${w.image}" alt="chart photo">`;
     $("#chart").innerHTML = h;
   }
   renderSrc(); renderChart();
   $("#src").onchange = e => { w.source = e.target.value; renderSrc(); renderChart(); touch(); };
+  $("#prompt").addEventListener("input", () => { if (w.camId && w.prompt !== (camById(w.camId) || {}).text) { /* edited by hand: keep citation, it is still that task */ } });
   $("#prompt").oninput = e => { w.prompt = e.target.value; touch(); };
   $("#type").onchange = e => { w.type = e.target.value; touch(); };
   $("#topic").oninput = e => { w.topic = e.target.value.trim(); touch(); };
@@ -303,6 +332,8 @@ function viewWrite(app, id) {
   $("#del").onclick = e => { if (armed(e.currentTarget, "Click again to delete")) { S.writings = S.writings.filter(x => x.id !== w.id); save(true); location.hash = "today"; } };
   cleanup = () => { clearInterval(activeTick); clearInterval(tInt); if (pending > 0) { const m = pending / 60; S.activity[dayKey()] = (S.activity[dayKey()] || 0) + m; w.minutes = (w.minutes || 0) + m; } save(true); };
 }
+function figOf(w) { const ci = w.camId && camById(w.camId); return (ci && camImg(ci)) || w.image || ""; }
+function toPng(blob) { return new Promise((res, rej) => { const img = new Image(); img.onload = () => { const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; c.getContext("2d").drawImage(img, 0, 0); c.toBlob(res, "image/png"); }; img.onerror = rej; img.src = URL.createObjectURL(blob); }); }
 function shrinkImage(file) {
   return new Promise((res) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -361,7 +392,7 @@ ${rules}
 
 IELTS Academic Writing Task ${w.task}${w.type ? " (" + ((w.task === 1 ? TYPES1 : TYPES2)[w.type] || w.type) + ")" : ""}${w.task === 1 ? ". The chart or diagram is attached as an image, or described in the prompt." : ""}
 
-PROMPT
+PROMPT${w.cite ? " (" + w.cite + ")" : ""}
 ${w.prompt || "(no prompt given)"}
 
 MY ${w.task === 1 ? "REPORT" : "ESSAY"} (${words(v.text)} words${w.timedWords != null ? ", written under exam timing" : ""})
@@ -505,7 +536,8 @@ function viewMark(app, id) {
   const fixesToShow = parsed ? (isRecheck ? (parsed.still_limits || parsed.new_fixes || []) : parsed.fixes) : [];
 
   let left = `<div class="card"><h2>Your ${w.task === 1 ? "report" : "essay"}, v${vi + 1} <span class="muted small">${words(v.text)} words</span></h2>
-    <div class="prompt-text small" style="margin-bottom:12px">${esc(w.prompt)}</div>
+    <div class="prompt-text small" style="margin-bottom:12px">${esc(w.prompt)}${w.cite ? `<div class="muted" style="margin-top:6px">Source: ${esc(w.cite)}</div>` : ""}</div>
+    ${figOf(w) ? `<img src="${figOf(w)}" alt="Task 1 figure" style="max-width:100%;border:1px solid var(--s200);border-radius:6px;margin-bottom:12px">` : ""}
     <div class="essay-view" id="essay">${highlight(v.text, fixesToShow)}</div></div>`;
   if (isRecheck) left += `<div class="card"><h2>Changes v${vi} to v${vi + 1}</h2><div class="essay-view diff">${wordDiff(w.versions[vi - 1].text, v.text)}</div></div>`;
 
@@ -513,7 +545,7 @@ function viewMark(app, id) {
   if (!parsed) {
     right = `<div class="card"><h2>${isRecheck ? "Recheck" : "Mark"} with Claude</h2>
       <p><b>1.</b> Copy the ${isRecheck ? "recheck" : "marking"} prompt and paste it into your IELTS Claude Project.${w.task === 1 && !isRecheck ? " Attach your chart photo too." : ""}</p>
-      <p><button class="primary" id="cp">Copy ${isRecheck ? "recheck" : "marking"} prompt</button></p>
+      <p><button class="primary" id="cp">Copy ${isRecheck ? "recheck" : "marking"} prompt</button>${w.task === 1 && figOf(w) && !isRecheck ? ` <button id="cpFig">Copy figure</button>` : ""}</p>
       <p><b>2.</b> Paste Claude's whole reply here.</p>
       <textarea id="reply" rows="8" placeholder="Paste the reply with the JSON block">${esc(result && result.raw || "")}</textarea>
       <p><button class="primary" id="show">Show ${isRecheck ? "recheck" : "marking"}</button></p>
@@ -544,6 +576,10 @@ function viewMark(app, id) {
     ${vTabs}<div class="row"><div class="grow">${left}</div><div class="grow">${right}</div></div>${below}`;
 
   $$(".tabs button").forEach(b => b.onclick = () => { location.hash = `mark/${w.id}/${b.dataset.vi}`; });
+  if ($("#cpFig")) $("#cpFig").onclick = async () => {
+    try { const blob = await (await fetch(figOf(w))).blob(); const png = blob.type === "image/png" ? blob : await toPng(blob); await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); toast("Figure copied. Paste it into Claude with the prompt."); }
+    catch (e) { toast("Your browser blocked copying the image. Right-click the figure and copy it."); }
+  };
   if ($("#cp")) $("#cp").onclick = () => copy(isRecheck ? recheckPrompt(w, vi) : markPrompt(w, vi));
   if ($("#show")) $("#show").onclick = () => {
     const raw = $("#reply").value;
@@ -653,6 +689,7 @@ function viewSettings(app) {
   <div class="card"><h2>Goal</h2><div class="row">
     <div class="field"><label>Exam date</label><input type="date" id="exam" value="${esc(st.examDate)}"></div>
     <div class="field"><label>Target band</label><input id="target" value="${esc(st.targetBand)}" size="5"></div>
+    <div class="field"><label>Cambridge books 18 and 19</label><label style="font-weight:400"><input type="checkbox" id="unlock" ${st.unlockLate ? "checked" : ""}> Unlock (keep hidden until week 9)</label></div>
     <div class="field"><label>Study card extras</label><label style="font-weight:400"><input type="checkbox" id="extras" ${st.studyExtras !== false ? "checked" : ""}> Also ask for topic reading and vocabulary</label></div>
     <div class="field"><label>Accent colour</label><input type="color" id="mauve" value="${esc(st.mauve)}"></div></div></div>
   <div class="card"><h2>Save to GitHub</h2>
@@ -667,12 +704,16 @@ function viewSettings(app) {
     <p class="small" id="ghMsg"></p></div>
   <div class="card"><h2>Backup file</h2><p class="muted small">A single-file copy of everything, as an extra safety net or to move data without GitHub.</p>
     <button class="primary" id="exp">Export backup</button> <label class="btn" style="display:inline-block;margin:0;font-weight:400;font-size:15px">Import backup<input type="file" id="imp" accept=".json" hidden></label>
-    <p class="muted small" id="info"></p></div>`;
+    <p class="muted small" id="info"></p></div>
+  <div class="card"><h2>Cambridge prompt bank</h2><p class="muted small">Prompts and figures from your own Cambridge books. They load from <code>prompts/cambridge.json</code> in your private data repo when this device syncs, and are never part of the public app.</p>
+    <p class="small" id="camInfo"></p>
+    <label class="btn" style="display:inline-block;margin:0;font-weight:400;font-size:15px">Import bank file<input type="file" id="camImp" accept=".json" hidden></label></div>`;
   const set = (k, v) => { st[k] = v; st.updatedAt = new Date().toISOString(); save(); toast("Saved"); };
   $("#rules").onchange = e => set("markRules", e.target.value);
   $("#exam").onchange = e => set("examDate", e.target.value);
   $("#target").onchange = e => set("targetBand", e.target.value);
   $("#extras").onchange = e => set("studyExtras", e.target.checked);
+  $("#unlock").onchange = e => set("unlockLate", e.target.checked);
   $("#mauve").oninput = e => { st.mauve = e.target.value; st.updatedAt = new Date().toISOString(); applyTheme(); save(); };
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `ielts-backup-${dayKey()}.json`; a.click(); };
   $("#imp").onchange = async e => {
@@ -682,6 +723,9 @@ function viewSettings(app) {
     } catch (err) { toast("Import failed: " + err.message); }
   };
   $("#info").textContent = `${S.writings.length} writings stored.`;
+  const books = [...new Set(CAM.items.map(i => i.book))].sort((a, b) => a - b);
+  $("#camInfo").textContent = CAM.items.length ? `${CAM.items.length} prompts from books ${books.join(", ")}.` : "No prompts loaded yet.";
+  $("#camImp").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); await setCam({ items: d.items || d, images: d.images || {} }); toast("Prompt bank loaded"); viewSettings(app); } catch (err) { toast("Import failed: " + err.message); } };
   const c = Sync.cfg; $("#ghOwner").value = c.owner || ""; $("#ghRepo").value = c.repo || ""; $("#ghPrefix").value = c.prefix || ""; $("#ghToken").value = c.token ? "********" : "";
   const msg = (t, bad) => { $("#ghMsg").textContent = t; $("#ghMsg").className = "small " + (bad ? "err" : "muted"); };
   msg(Sync.connected() ? `Connected to ${c.owner}/${c.repo}.` : "Not connected. Writings are saved in this browser only.");
@@ -701,9 +745,10 @@ function applyTheme() { document.documentElement.style.setProperty("--mauve", S.
 // ---------- boot ----------
 window.addEventListener("hashchange", route);
 window.addEventListener("beforeunload", () => { if (cleanup) cleanup(); });
-idbGet("state").then(d => { if (!d && window.DEMO_STATE) d = window.DEMO_STATE; if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); Sync.renderStatus(); if (Sync.connected()) Sync.syncNow(); })
+idbGet("cambridge").then(c => { if (c) CAM = c; else if (window.DEMO_CAM) CAM = window.DEMO_CAM; }).catch(() => {}).then(() => idbGet("state")).then(d => { if (!d && window.DEMO_STATE) d = window.DEMO_STATE; if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); Sync.renderStatus(); if (Sync.connected()) Sync.syncNow(); })
   .catch(e => { $("#app").innerHTML = `<div class="card err">Could not open browser storage: ${esc(e.message)}</div>`; });
-window.__ielts = { get state() { return S; }, markPrompt, recheckPrompt, parseReply, idbGet, idbSet, save,
+async function setCam(c) { CAM = { items: c.items || [], images: c.images || {} }; await idbSet("cambridge", CAM); }
+window.__ielts = { setCam, get cam() { return CAM; }, get state() { return S; }, markPrompt, recheckPrompt, parseReply, idbGet, idbSet, save,
   refresh() { if (!/^#write\//.test(location.hash)) route(); } };
 document.getElementById("syncStatus").onclick = () => Sync.connected() ? Sync.syncNow() : (location.hash = "setup");
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && Sync.connected()) Sync.syncNow(); });

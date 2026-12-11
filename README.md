@@ -29,6 +29,10 @@ Starter bank: 24 Task 2 prompts across the five essay types and 12 Task 1 prompt
 
 Scoring needs no API key: you paste to Claude yourself, so it runs on your Claude plan and follows your Project instructions.
 
+## Cambridge prompt bank (private)
+
+Prompts and Task 1 figures from your own Cambridge IELTS books live only in the private data repo (`prompts/`), never in this public app repo. In the Writing room, choose *Cambridge book* and click a test (or type the book and test number): the prompt and figure fill in, with the source shown as *Cambridge IELTS 14 Academic, Test 2, Writing Task 1, p. 52*. That citation also goes into the MARK prompt and `essay.md`. For Task 1, **Copy figure** puts the chart on your clipboard to paste into Claude. Books 18 and 19 stay hidden until you tick *Unlock* in Settings (week 9 of your plan).
+
 ## Where your writings are saved
 
 - **In the browser** (IndexedDB), instantly, on every keystroke.
@@ -40,6 +44,9 @@ Each writing is a folder you can read on GitHub:
 ielts-writing-data/
   settings.json            your MARK rules, exam date, target band (never the token)
   activity.json            minutes written per day, for the heatmap
+  prompts/
+    cambridge.json         your Cambridge IELTS Writing prompts (book, test, task, page, type, topic, text)
+    img/c14-t2-task1.png   Task 1 figures, cropped from your own books
   writings/
     2026-12-10_task2_mxhp.../
       writing.json         everything the app needs (all versions, marks, chart photo)

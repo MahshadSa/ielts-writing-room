@@ -37,7 +37,7 @@ function essayMd(w) {
   const wc = t => ((t || "").trim().match(/\S+/g) || []).length;
   let md = `# Task ${w.task}: ${(w.topic || "untitled")}\n\n`;
   md += `- Date: ${(w.createdAt || "").slice(0, 10)}\n- Source: ${src}\n- Type: ${(w.task === 1 ? T1 : T2)[w.type] || w.type || "-"}\n- Active minutes: ${Math.round(w.minutes || 0)}\n\n`;
-  md += `## Prompt\n\n${(w.prompt || "").trim()}\n\n`;
+  md += `## Prompt\n\n${(w.prompt || "").trim()}\n\n${w.cite ? "Source: " + w.cite + "\n\n" : ""}`;
   if ((w.plan || "").trim()) md += `## Plan\n\n${w.plan.trim()}\n\n`;
   w.versions.forEach((v, i) => {
     md += `## Version ${i + 1} (${wc(v.text)} words)\n\n${(v.text || "").trim()}\n\n`;
@@ -153,6 +153,7 @@ async function doSync(attempt = 0) {
   const actStr = JSON.stringify(sortObj(S.activity), null, 1);
   if (!remote[activityPath()] || actStr !== meta.activity) entries.push({ path: activityPath(), mode: "100644", type: "blob", content: actStr });
 
+  pulled = (await pullBank(repo, remote)) || pulled;
   if (pulled) { await I.save(true); I.refresh(); }
   if (!entries.length) { meta.head = head; await saveMeta(); return; }
 
@@ -170,6 +171,29 @@ async function doSync(attempt = 0) {
   Object.keys(meta.syncedAt).forEach(id => { if (!localIds.has(id)) delete meta.syncedAt[id]; });
   meta.settingsAt = S.settings.updatedAt; meta.activity = actStr;
   await saveMeta();
+}
+// Private Cambridge prompt bank: read-only for the app, written by hand or by Claude into the data repo.
+async function pullBank(repo, remote) {
+  const path = prefix() + "prompts/cambridge.json";
+  if (!remote[path]) return false;
+  const I = window.__ielts; const cur = I.cam;
+  meta.bank = meta.bank || { sha: null, imgs: {} };
+  let items = cur.items, images = Object.assign({}, cur.images), changed = false;
+  if (meta.bank.sha !== remote[path] || !items.length) {
+    const d = JSON.parse(b64dec((await gh(`${repo}/git/blobs/${remote[path]}`)).content));
+    items = d.items || d; meta.bank.sha = remote[path]; changed = true;
+  }
+  for (const it of items) {
+    if (!it.image) continue;
+    const p = prefix() + it.image.replace(/^\/+/, ""), sha = remote[p];
+    if (!sha || (meta.bank.imgs[it.image] === sha && images[it.image])) continue;
+    const b = await gh(`${repo}/git/blobs/${sha}`);
+    const ext = (it.image.split(".").pop() || "png").toLowerCase();
+    images[it.image] = `data:image/${ext === "jpg" ? "jpeg" : ext};base64,${b.content.replace(/\n/g, "")}`;
+    meta.bank.imgs[it.image] = sha; changed = true;
+  }
+  if (changed) await I.setCam({ items, images });
+  return changed;
 }
 function wreTest(path) { return /writings\/[^/]+\/writing\.json$/.test(path) && path.startsWith(prefix() + "writings/"); }
 function sortObj(o) { const r = {}; Object.keys(o).sort().forEach(k => r[k] = Math.round(o[k] * 10) / 10); return r; }
