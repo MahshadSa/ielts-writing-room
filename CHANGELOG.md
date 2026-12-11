@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.0 (2026-12-11)
+- Starter bank grown to 45 Task 1 and 65 Task 2 prompts. New figure types: maps (before/after) and combined charts; more processes, including cycles.
+
 ## 1.3.0 (2026-12-11)
 - Private Cambridge prompt bank loaded from the data repo, with book/test/page citations, Copy figure, and books 18 and 19 locked until unlocked.
 

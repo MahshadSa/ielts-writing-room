@@ -16,7 +16,7 @@ A private practice room for IELTS Academic Writing Task 1 and Task 2. Write unde
 | **Criteria** | Plain-language summary of bands 5 to 8 for the four criteria, linked to the [official band descriptors](https://ielts.org/cdn/ielts-downloadable-assets/ielts-guidance-and-support/ielts-guides/ielts-writing-band-descriptors.pdf) |
 | **Settings** | MARK rules, exam date, target band, GitHub saving, backup file |
 
-Starter bank: 24 Task 2 prompts across the five essay types and 12 Task 1 prompts with drawn charts, original wording, mostly non-health topics. "Surprise me" avoids topics you used recently.
+Starter bank: 65 Task 2 prompts across the five essay types and 45 Task 1 prompts with drawn figures (line, bar, pie, table, combined charts, maps and processes). All original wording in the style of IELTS Academic, mostly non-health topics. "Surprise me" avoids topics you used recently.
 
 ## How a practice session works
 
@@ -97,7 +97,7 @@ npx http-server .
 | `index.html` | page and styles (sage `#779970`, slate neutrals, mauve accent) |
 | `app.js` | screens, timer, MARK and RECHECK prompts, reply parsing, highlights, diff |
 | `sync.js` | saving to GitHub through the Git Data API |
-| `bank.js` | starter prompts and chart data |
+| `bank.js` | starter prompts and figure data (charts, tables, maps, processes) |
 | `books.js` | contents of Cambridge Grammar for IELTS, Cambridge Vocabulary for IELTS and English Collocations in Use (Intermediate), plus topic and task maps to units |
 | `docs/` | screenshots |
 

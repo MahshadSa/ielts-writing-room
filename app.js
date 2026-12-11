@@ -148,6 +148,9 @@ const PALETTE = ["#779970", "#9b7a95", "#475569", "#c08a3e", "#5b8fb9", "#a3a3a3
 function chartSvg(c) {
   if (!c) return "";
   if (c.kind === "table") return `<table class="data"><tr>${c.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${c.rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</table>`;
+  if (c.kind === "mixed") return c.parts.map(pt => `<div style="margin-bottom:12px">${pt.title ? `<div class="small" style="font-weight:600;margin-bottom:4px">${esc(pt.title)}</div>` : ""}${chartSvg(pt)}</div>`).join("");
+  if (c.kind === "map") return `<div style="display:flex;flex-wrap:wrap;gap:8px">${c.maps.map(mapSvg).join("")}</div>${c.key ? `<div class="small muted">${esc(c.key)}</div>` : ""}`;
+  if (c.kind === "process" && c.cycle) return chartSvg(Object.assign({}, c, { cycle: false })) + `<div class="small muted" style="margin-top:4px">&#8635; The cycle then returns to step 1.</div>`;
   if (c.kind === "process") return `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">${c.steps.map((s, i) => `<div style="border:1px solid var(--s300);border-radius:6px;padding:6px 10px;background:#fff;max-width:160px;font-size:13px"><b>${i + 1}</b> ${esc(s)}</div>${i < c.steps.length - 1 ? '<span style="color:var(--s500)">&rarr;</span>' : ""}`).join("")}</div>`;
   const W = 520, H = 280, L = 50, R = 10, T = 14, B = 40, pw = W - L - R, ph = H - T - B;
   let g = "";
@@ -183,6 +186,19 @@ function chartSvg(c) {
   }
   const leg = c.series.map((s, i) => `<span style="margin-right:12px;font-size:12px"><span style="display:inline-block;width:10px;height:10px;background:${PALETTE[i]};margin-right:4px"></span>${esc(s.name)}</span>`).join("");
   return `<svg viewBox="0 0 ${W} ${H}" style="max-width:100%;height:auto">${g}</svg><div>${leg}</div>`;
+}
+
+const MAPC = { green: "#cfe0c8", water: "#bfd7ea", road: "#cbd5e1", building: "#d9cfd6", sand: "#efe3c8", field: "#e6efd9", car: "#e2e8f0" };
+function mapSvg(m) {
+  let g = `<rect x="1" y="1" width="318" height="228" fill="#fbfbf8" stroke="#94a3b8"/>`;
+  (m.items || []).forEach(it => {
+    const fill = MAPC[it.c] || MAPC.building;
+    if (it.s === "road") g += `<line x1="${it.x1}" y1="${it.y1}" x2="${it.x2}" y2="${it.y2}" stroke="${MAPC.road}" stroke-width="${it.w || 10}" stroke-linecap="round"/>` + (it.label ? `<text x="${(it.x1 + it.x2) / 2}" y="${(it.y1 + it.y2) / 2 + 4}" font-size="10" text-anchor="middle" fill="#334155">${esc(it.label)}</text>` : "");
+    else if (it.s === "circle") g += `<circle cx="${it.x}" cy="${it.y}" r="${it.r}" fill="${fill}" stroke="#94a3b8"/><text x="${it.x}" y="${it.y + 4}" font-size="10" text-anchor="middle" fill="#1e293b">${esc(it.label || "")}</text>`;
+    else g += `<rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="3" fill="${fill}" stroke="#94a3b8"/>` + (it.label ? `<text x="${it.x + it.w / 2}" y="${it.y + it.h / 2 + 4}" font-size="10" text-anchor="middle" fill="#1e293b">${esc(it.label)}</text>` : "");
+  });
+  g += `<text x="300" y="22" font-size="11" text-anchor="middle" fill="#475569">N</text><line x1="300" y1="40" x2="300" y2="26" stroke="#475569" marker-end=""/><path d="M296 30 L300 24 L304 30" fill="none" stroke="#475569"/>`;
+  return `<div><div class="small" style="font-weight:600;text-align:center">${esc(m.title)}</div><svg viewBox="0 0 320 230" width="320" style="max-width:100%;height:auto">${g}</svg></div>`;
 }
 
 // ---------- Writing room ----------
@@ -748,7 +764,7 @@ window.addEventListener("beforeunload", () => { if (cleanup) cleanup(); });
 idbGet("cambridge").then(c => { if (c) CAM = c; else if (window.DEMO_CAM) CAM = window.DEMO_CAM; }).catch(() => {}).then(() => idbGet("state")).then(d => { if (!d && window.DEMO_STATE) d = window.DEMO_STATE; if (d) { S = Object.assign(DEFAULT_STATE(), d); S.settings = Object.assign(DEFAULT_STATE().settings, d.settings); } applyTheme(); route(); Sync.renderStatus(); if (Sync.connected()) Sync.syncNow(); })
   .catch(e => { $("#app").innerHTML = `<div class="card err">Could not open browser storage: ${esc(e.message)}</div>`; });
 async function setCam(c) { CAM = { items: c.items || [], images: c.images || {} }; await idbSet("cambridge", CAM); }
-window.__ielts = { setCam, get cam() { return CAM; }, get state() { return S; }, markPrompt, recheckPrompt, parseReply, idbGet, idbSet, save,
+window.__ielts = { chartSvg, setCam, get cam() { return CAM; }, get state() { return S; }, markPrompt, recheckPrompt, parseReply, idbGet, idbSet, save,
   refresh() { if (!/^#write\//.test(location.hash)) route(); } };
 document.getElementById("syncStatus").onclick = () => Sync.connected() ? Sync.syncNow() : (location.hash = "setup");
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && Sync.connected()) Sync.syncNow(); });
