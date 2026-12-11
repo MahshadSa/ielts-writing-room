@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0 (2026-12-11)
+- Today: one big "next step" button (continue draft, finish rewrite, revise, or start a task with the prompt already picked), focus fix shown, warm-up card with your top 5 Error Log patterns.
+- Writing room: Focus mode (starts with the timer, Esc to leave), time and word progress bars with halfway and 5-minute colour cues, words-to-go count, focus fix reminder, list of fixes to make in a rewrite.
+- Mark: paste the reply and it opens by itself; top fixes and Revise come first, criteria detail folds away.
+- Small finish summary with words, minutes and streak.
+
 ## 1.4.1 (2026-12-11)
 - Error Log rows shown as a table, with Copy rows for Obsidian (pastes under your existing table) and Copy as new Obsidian table.
 

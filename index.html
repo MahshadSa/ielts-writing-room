@@ -80,6 +80,22 @@ button.sync.busy { background: #fef3c7; border-color: #fde68a; color: var(--warn
 button.sync.err { background: #fee2e2; border-color: #fecaca; color: var(--bad); }
 button.sync.off { color: var(--s500); }
 a { color: var(--sage-d); }
+/* ADHD-friendly: one next step, focus mode, progress bars */
+.card.next { border-color: var(--sage); border-width: 2px; }
+button.big { font-size: 19px; padding: 14px 22px; margin-top: 6px; border-radius: 10px; }
+.focusline { margin-top: 10px; background: var(--mauve-l); border-left: 3px solid var(--mauve); padding: 7px 10px; border-radius: 4px; font-size: 14px; }
+.pat { padding: 6px 0; border-bottom: 1px dashed var(--s200); } .pat:last-child { border: 0; }
+.pbar { height: 5px; background: var(--s100); border-radius: 99px; margin: 4px 0; overflow: hidden; }
+.pbar > div { height: 100%; width: 0; background: var(--s300); transition: width .4s; }
+#tbar { background: var(--sage); } #tbar.half { background: #c08a3e; } #tbar.late { background: var(--bad); }
+#wbar { background: var(--mauve); } #wbar.ok { background: var(--sage); }
+.fprompt { display: none; margin-bottom: 8px; }
+body.focus header, body.focus .side, body.focus h1, body.focus .focusline + .row > .side { display: none; }
+body.focus .fprompt { display: block; }
+.fchart svg, .fchart img { max-height: 240px; width: auto; max-width: 100%; }
+body.focus main { max-width: 900px; }
+body.focus .editor { min-height: 60vh; }
+@media (prefers-reduced-motion: reduce) { .pbar > div { transition: none; } }
 button.sync { white-space: nowrap; }
 @media (max-width: 760px) { main { padding: 12px; } header { padding: 8px 12px; flex-wrap: wrap; gap: 6px 12px; } header nav a { padding: 6px 8px; } }
 @media (max-width: 600px) { header .brand { flex: 1 1 auto; } header nav { order: 3; width: 100%; } header > span[style] { display: none; } .grow { min-width: 0; flex-basis: 100%; } }

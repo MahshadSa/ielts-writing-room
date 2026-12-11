@@ -106,6 +106,29 @@ function heatmap() {
   }
   return `<div class="heat">${html}</div>`;
 }
+function latestFocus() {
+  const ws = S.writings.filter(w => firstMark(w) && firstMark(w).focus).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return ws.length ? { focus: firstMark(ws[0]).focus, w: ws[0] } : null;
+}
+function topPatterns(n = 5) {
+  const c = {};
+  S.writings.forEach(w => w.versions.forEach(v => ((v.mark && v.mark.parsed && v.mark.parsed.error_log) || []).forEach(r => {
+    if (!r.tag) return; const k = r.tag.toLowerCase(); (c[k] = c[k] || { tag: r.tag, n: 0, ex: r }).n++; c[k].ex = r;
+  })));
+  return Object.values(c).sort((a, b) => b.n - a.n).slice(0, n);
+}
+function nextStep() {
+  const recent = S.writings.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const draft = recent.find(w => !firstMark(w) && words(latest(w).text) > 0);
+  if (draft) return { label: `Continue your Task ${draft.task} draft`, sub: `${words(latest(draft).text)} words so far${draft.topic ? ", " + draft.topic : ""}`, go: () => location.hash = "write/" + draft.id };
+  const toRecheck = recent.find(w => w.versions.length > 1 && !(latest(w).recheck && latest(w).recheck.parsed) && words(latest(w).text) > 0);
+  if (toRecheck) return { label: "Finish your rewrite and RECHECK", sub: `Task ${toRecheck.task}${toRecheck.topic ? ", " + toRecheck.topic : ""}`, go: () => location.hash = "write/" + toRecheck.id };
+  const unrevised = recent.find(w => firstMark(w) && w.versions.length === 1 && (Date.now() - new Date(w.updatedAt)) < 2 * 864e5);
+  if (unrevised) return { label: "Rewrite the flagged parts into v2", sub: `Task ${unrevised.task}${unrevised.topic ? ", " + unrevised.topic : ""}, marked ${fmtDate(unrevised.updatedAt)}`, go: () => location.hash = "mark/" + unrevised.id };
+  const t1 = S.writings.filter(w => w.task === 1).length, t2 = S.writings.filter(w => w.task === 2).length;
+  const task = t1 <= t2 / 1.5 ? 1 : 2;
+  return { label: `Start Task ${task}, prompt picked for you`, sub: task === 1 ? "20 minutes, at least 150 words" : "40 minutes, at least 250 words", go: () => newWriting(task, true) };
+}
 function viewToday(app) {
   const total = Object.values(S.activity).reduce((a, b) => a + b, 0);
   const marked = S.writings.filter(w => firstMark(w));
@@ -114,8 +137,16 @@ function viewToday(app) {
   const drafts = recent.filter(w => !firstMark(w)).slice(0, 3);
   let examLine = "";
   if (S.settings.examDate) { const days = Math.ceil((new Date(S.settings.examDate) - new Date()) / 864e5); examLine = days >= 0 ? `<span class="pill mauve">${days} days to exam</span>` : ""; }
+  const ns = nextStep(), lf = latestFocus(), tp = topPatterns();
   app.innerHTML = `
   <h1>Today ${examLine}</h1>
+  <div class="card next"><div class="small muted">Your next step</div>
+    <button class="primary big" id="next">${esc(ns.label)} &rarr;</button>
+    <div class="muted small" style="margin-top:6px">${esc(ns.sub)}</div>
+    ${lf ? `<div class="focusline">Focus for this task: <b>${esc(lf.focus.fix)}</b></div>` : ""}
+    <div class="small" style="margin-top:10px">Or choose: <a href="#" id="s1">Task 1</a> &middot; <a href="#" id="s2">Task 2</a></div></div>
+  ${tp.length ? `<div class="card"><h2>Warm-up: your top ${tp.length} error patterns <span class="muted small">read them aloud</span></h2>
+    ${tp.map(p => `<div class="pat"><span class="pill mauve">${esc(p.tag)}</span> <span class="muted small">&times;${p.n}</span><div class="small"><s class="muted">${esc(p.ex.wrote)}</s> &rarr; <b>${esc(p.ex.better)}</b></div></div>`).join("")}</div>` : ""}
   <div class="row">
     <div class="card grow">
       <div class="row" style="gap:40px">
@@ -127,18 +158,28 @@ function viewToday(app) {
       ${heatmap()}
       <div class="muted small">Minutes of active writing per day. Darker is more.</div>
     </div>
-    <div class="card" style="min-width:260px">
-      <h2>Start</h2>
-      <p><button class="primary" id="s1">Start Task 1</button> <button class="primary" id="s2">Start Task 2</button></p>
-      ${drafts.length ? `<h3>Unfinished</h3>` + drafts.map(w => `<div><a href="#write/${w.id}">Task ${w.task}: ${esc((w.prompt || "Untitled").slice(0, 50))}...</a></div>`).join("") : ""}
-    </div>
+    ${drafts.length > 1 ? `<div class="card" style="min-width:260px"><h3>Other unfinished</h3>` + drafts.slice(1).map(w => `<div class="small"><a href="#write/${w.id}">Task ${w.task}: ${esc((w.prompt || "Untitled").slice(0, 50))}...</a></div>`).join("") + `</div>` : ""}
   </div>
   ${withCard ? studyCardHtml(firstMark(withCard), withCard, true) : `<div class="card muted">Your latest study card appears here after your first marked writing.</div>`}`;
-  $("#s1").onclick = () => newWriting(1); $("#s2").onclick = () => newWriting(2);
+  $("#next").onclick = ns.go;
+  $("#s1").onclick = e => { e.preventDefault(); newWriting(1, true); }; $("#s2").onclick = e => { e.preventDefault(); newWriting(2, true); };
 }
-function newWriting(task) {
+function pickPrompt(task) {
+  // next Cambridge test in book order (if the private bank is loaded), else an unused starter prompt on a fresh topic
+  const usedCam = new Set(S.writings.map(x => x.camId)), usedBank = new Set(S.writings.map(x => x.bankId));
+  const cam = CAM.items.filter(it => it.task === task && camVisible(it) && !usedCam.has(it.id)).sort((a, b) => a.book - b.book || a.test - b.test)[0];
+  if (cam) return { source: "cambridge", camId: cam.id, book: String(cam.book), test: String(cam.test), prompt: cam.text, type: cam.type || "", topic: cam.topic || "", cite: cite(cam) };
+  const recentTopics = S.writings.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8).map(x => (x.topic || "").toLowerCase());
+  const list = BANK["task" + task];
+  let pool = list.filter(b => !usedBank.has(b.id) && !recentTopics.includes(b.topic));
+  if (!pool.length) pool = list.filter(b => !usedBank.has(b.id)); if (!pool.length) pool = list;
+  const b = pool[Math.floor(Math.random() * pool.length)];
+  return { source: "bank", bankId: b.id, prompt: b.text, type: b.type, topic: b.topic };
+}
+function newWriting(task, autoPick) {
   const w = { id: uid(), task, source: "cambridge", book: "", test: "", bankId: "", type: "", topic: "", prompt: "", image: "", plan: "",
               versions: [{ text: "", createdAt: new Date().toISOString() }], minutes: 0, timerMode: "exam", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  if (autoPick) Object.assign(w, pickPrompt(task));
   S.writings.push(w); save();
   location.hash = "write/" + w.id;
 }
@@ -212,8 +253,9 @@ function viewWrite(app, id) {
   const isRevision = vNum > 1;
   app.innerHTML = `
   <h1>Task ${task} writing room ${isRevision ? `<span class="pill mauve">v${vNum} revision</span>` : ""}</h1>
+  ${(() => { const lf = latestFocus(); return lf && lf.w.id !== w.id ? `<div class="focusline" style="margin:-6px 0 12px">Focus for this task: <b>${esc(lf.focus.fix)}</b></div>` : isRevision && findMarkFor(w, vNum - 2) ? `<div class="focusline" style="margin:-6px 0 12px">Fix in this rewrite: ${(findMarkFor(w, vNum - 2).fixes || []).map(f => `<span class="num" style="width:20px;height:20px;line-height:20px;font-size:12px">${f.n}</span>${esc(f.problem)}`).join(" &nbsp; ")}</div>` : ""; })()}
   <div class="row">
-    <div class="grow" style="max-width:480px">
+    <div class="grow side" style="max-width:480px">
       <div class="card">
         <h2>Prompt</h2>
         <div class="field"><label>Source</label>
@@ -232,13 +274,17 @@ function viewWrite(app, id) {
     </div>
     <div class="grow">
       <div class="card">
+        <details class="fprompt" open><summary class="small"><b>Prompt</b> (click to hide)</summary><div class="prompt-text small" style="margin-top:6px">${esc(w.prompt)}</div><div class="chart fchart"></div></details>
         <div class="bar">
+          <button id="focusBtn" title="Hide everything except the prompt and editor (Esc to leave)">Focus mode</button>
           <select id="tmode"><option value="exam">Exam mode (${examMin} min, locks at zero)</option><option value="free">Free mode</option></select>
           <button id="tstart">Start timer</button>
           <span class="timer" id="timer">${task === 1 ? "20:00" : "40:00"}</span>
           <span style="flex:1"></span>
           <span class="wc" id="wc"></span>
         </div>
+        <div class="pbar" title="time"><div id="tbar"></div></div>
+        <div class="pbar" title="words"><div id="wbar"></div></div>
         <textarea id="ed" class="editor" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" data-gramm="false" placeholder="Start writing...">${esc(v.text)}</textarea>
         <div class="bar">
           <span class="muted small" id="saved">Autosaves as you type.</span>
@@ -315,7 +361,12 @@ function viewWrite(app, id) {
   if ($("#imgDel")) $("#imgDel").onclick = () => { w.image = ""; touch(); route(); };
 
   // word count
-  const wc = () => { const n = words(ed.value); const el = $("#wc"); el.textContent = n + " words" + (n < minW ? ` (under ${minW})` : ""); el.classList.toggle("low", n < minW); };
+  const wc = () => { const n = words(ed.value); const el = $("#wc"); el.textContent = n + " words" + (n < minW ? ` (${minW - n} to go)` : " \u2713"); el.classList.toggle("low", n < minW);
+    const wb = $("#wbar"); wb.style.width = Math.min(100, n / minW * 100) + "%"; wb.className = n >= minW ? "ok" : ""; };
+  const setFocus = on => { document.body.classList.toggle("focus", on); $("#focusBtn").textContent = on ? "Leave focus" : "Focus mode"; if (on) { $(".fchart").innerHTML = $("#chart").innerHTML; $(".fprompt .prompt-text").textContent = w.prompt; } };
+  $("#focusBtn").onclick = () => setFocus(!document.body.classList.contains("focus"));
+  const onEsc = e => { if (e.key === "Escape") setFocus(false); };
+  document.addEventListener("keydown", onEsc);
   wc();
   // active-minutes tracking: count time while a key was pressed in the last 90 s (pauses to think count)
   let lastKey = 0, pending = 0;
@@ -329,24 +380,31 @@ function viewWrite(app, id) {
   let tInt = null, tStart = 0;
   const tEl = $("#timer");
   const fmt = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
-  const resetT = () => { clearInterval(tInt); tInt = null; tEl.classList.remove("done"); ed.readOnly = false; tEl.textContent = w.timerMode === "exam" ? fmt(examMin * 60) : "00:00"; $("#tstart").textContent = "Start timer"; };
+  const tbar = $("#tbar");
+  const resetT = () => { clearInterval(tInt); tInt = null; tEl.classList.remove("done"); ed.readOnly = false; tbar.style.width = "0"; tbar.className = ""; tEl.textContent = w.timerMode === "exam" ? fmt(examMin * 60) : "00:00"; $("#tstart").textContent = "Start timer"; };
   resetT();
   $("#tmode").onchange = e => { w.timerMode = e.target.value; touch(); resetT(); };
   $("#tstart").onclick = () => {
     if (tInt) { resetT(); return; }
-    tStart = Date.now(); $("#tstart").textContent = "Stop";
+    tStart = Date.now(); $("#tstart").textContent = "Stop"; setFocus(true);
     tInt = setInterval(() => {
       const el = (Date.now() - tStart) / 1000;
       if (w.timerMode === "exam") {
         const left = examMin * 60 - el; tEl.textContent = fmt(left);
+        tbar.style.width = Math.min(100, el / (examMin * 60) * 100) + "%"; tbar.className = left <= 300 ? "late" : left <= examMin * 30 ? "half" : "";
         if (left <= 0) { clearInterval(tInt); tInt = null; tEl.classList.add("done"); ed.readOnly = true; $("#tstart").textContent = "Reset"; toast("Time is up. The editor is locked."); w.timedWords = words(ed.value); touch(); }
       } else tEl.textContent = fmt(el);
     }, 250);
     ed.focus();
   };
-  $("#done").onclick = () => { if (!ed.value.trim()) return toast("Write something first"); save(true); location.hash = "mark/" + w.id; };
+  $("#done").onclick = () => {
+    if (!ed.value.trim()) return toast("Write something first");
+    setFocus(false); save(true);
+    toast(`Done: ${words(ed.value)} words${w.minutes ? ` in ${Math.max(1, Math.round(w.minutes))} min` : ""}. ${streak() > 1 ? streak() + "-day streak." : "Day 1 of your streak."}`);
+    location.hash = "mark/" + w.id;
+  };
   $("#del").onclick = e => { if (armed(e.currentTarget, "Click again to delete")) { S.writings = S.writings.filter(x => x.id !== w.id); save(true); location.hash = "today"; } };
-  cleanup = () => { clearInterval(activeTick); clearInterval(tInt); if (pending > 0) { const m = pending / 60; S.activity[dayKey()] = (S.activity[dayKey()] || 0) + m; w.minutes = (w.minutes || 0) + m; } save(true); };
+  cleanup = () => { document.body.classList.remove("focus"); document.removeEventListener("keydown", onEsc); clearInterval(activeTick); clearInterval(tInt); if (pending > 0) { const m = pending / 60; S.activity[dayKey()] = (S.activity[dayKey()] || 0) + m; w.minutes = (w.minutes || 0) + m; } save(true); };
 }
 function figOf(w) { const ci = w.camId && camById(w.camId); return (ci && camImg(ci)) || w.image || ""; }
 function toPng(blob) { return new Promise((res, rej) => { const img = new Image(); img.onload = () => { const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; c.getContext("2d").drawImage(img, 0, 0); c.toBlob(res, "image/png"); }; img.onerror = rej; img.src = URL.createObjectURL(blob); }); }
@@ -565,7 +623,7 @@ function viewMark(app, id) {
       <p><button class="primary" id="cp">Copy ${isRecheck ? "recheck" : "marking"} prompt</button>${w.task === 1 && figOf(w) && !isRecheck ? ` <button id="cpFig">Copy figure</button>` : ""}</p>
       <p><b>2.</b> Paste Claude's whole reply here.</p>
       <textarea id="reply" rows="8" placeholder="Paste the reply with the JSON block">${esc(result && result.raw || "")}</textarea>
-      <p><button class="primary" id="show">Show ${isRecheck ? "recheck" : "marking"}</button></p>
+      <p><button class="primary" id="show">Show ${isRecheck ? "recheck" : "marking"}</button> <span class="muted small">or just paste: it opens by itself</span></p>
       <div class="err" id="err"></div></div>`;
   } else {
     const crit = parsed.criteria || [];
@@ -575,13 +633,16 @@ function viewMark(app, id) {
     }
     right += `<div class="card"><h2>Overall <span class="band">${parsed.overall ? esc(parsed.overall.low) + (parsed.overall.high != parsed.overall.low ? " to " + esc(parsed.overall.high) : "") : ""}</span></h2>
       <p class="small"><span class="pill ${parsed.overall && parsed.overall.confidence === "high" ? "sage" : "mauve"}">${esc(parsed.overall && parsed.overall.confidence)} confidence</span> ${esc(parsed.overall && parsed.overall.note)}</p>
+    </div>`;
+    right += `<div class="card"><h2>${isRecheck ? "What still limits your band" : "Top 3 fixes"}</h2>${fixesToShow.map(f => `<div class="fixcard" data-n="${f.n}"><span class="num">${f.n}</span><span class="pill">${esc(f.criterion)}</span> ${esc(f.problem)}${f.rule || f.how ? `<div class="small" style="margin-top:4px"><b>Rule:</b> ${esc(f.rule || f.how)}</div>` : ""}${f.example ? `<div class="small muted" style="margin-top:4px">Better: ${esc(f.example)}</div>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}</div>
+    <div class="card"><button class="primary" id="revise">Revise into v${w.versions.length + 1}</button> <button id="redo">Paste a different reply</button></div>
+    <details class="card"><summary><b>Criteria detail</b> <span class="muted small">${crit.map(c => esc(c.code) + " " + esc(c.band)).join(" &middot; ")}</span></summary><div style="margin-top:10px">
       ${crit.map(c => { const before = prevMark && (prevMark.criteria || []).find(x => x.code === c.code); return `<div class="crit"><span class="band">${esc(c.band)}${before && before.band != c.band ? ` <span class="small muted">(was ${esc(before.band)})</span>` : ""}</span><b>${esc(c.name || (CRIT[w.task].find(x => x[0] === c.code) || [, c.code])[1])}</b>
         ${c.evidence ? `<div class="quote small">"${esc(c.evidence)}"</div>` : ""}
         ${c.means ? `<div class="small" style="margin-top:4px">${esc(c.means)}</div>` : ""}
         ${c.next_band ? `<div class="small muted" style="margin-top:4px"><b>Next band up:</b> ${esc(c.next_band)}</div>` : ""}</div>`; }).join("")}
-    </div>
-    <div class="card"><h2>${isRecheck ? "What still limits your band" : "Top 3 fixes"}</h2>${fixesToShow.map(f => `<div class="fixcard" data-n="${f.n}"><span class="num">${f.n}</span><span class="pill">${esc(f.criterion)}</span> ${esc(f.problem)}${f.rule || f.how ? `<div class="small" style="margin-top:4px"><b>Rule:</b> ${esc(f.rule || f.how)}</div>` : ""}${f.example ? `<div class="small muted" style="margin-top:4px">Better: ${esc(f.example)}</div>` : ""}</div>`).join("") || '<p class="muted">None.</p>'}</div>
-    <div class="card"><button class="primary" id="revise">Revise into v${w.versions.length + 1}</button> <button id="redo">Paste a different reply</button></div>`;
+    </div></details>
+`;
   }
 
   const firstParsed = !isRecheck && parsed;
@@ -612,6 +673,7 @@ function viewMark(app, id) {
       w.updatedAt = new Date().toISOString(); save(true); viewMark(app, id);
     } catch (e) { $("#err").textContent = "Could not read the reply: " + e.message; if (isRecheck) v.recheck = { raw }; else v.mark = { raw }; save(); }
   };
+  if ($("#reply")) $("#reply").addEventListener("paste", () => setTimeout(() => { if (/\{[\s\S]*\}/.test($("#reply").value)) $("#show").click(); }, 50));
   if ($("#redo")) $("#redo").onclick = () => { if (isRecheck) v.recheck = { raw: v.recheck.raw }; else v.mark = { raw: v.mark.raw }; save(); viewMark(app, id); };
   if ($("#revise")) $("#revise").onclick = () => {
     if (vi !== w.versions.length - 1) { location.hash = "write/" + w.id; return; }
@@ -752,7 +814,7 @@ function viewSettings(app) {
   $("#camInfo").textContent = CAM.items.length ? `${CAM.items.length} prompts from books ${books.join(", ")}.` : "No prompts loaded yet.";
   $("#camImp").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); await setCam({ items: d.items || d, images: d.images || {} }); toast("Prompt bank loaded"); viewSettings(app); } catch (err) { toast("Import failed: " + err.message); } };
   const c = Sync.cfg; $("#ghOwner").value = c.owner || ""; $("#ghRepo").value = c.repo || ""; $("#ghPrefix").value = c.prefix || ""; $("#ghToken").value = c.token ? "********" : "";
-  const msg = (t, bad) => { $("#ghMsg").textContent = t; $("#ghMsg").className = "small " + (bad ? "err" : "muted"); };
+  const msg = (t, bad) => { if (!$("#ghMsg")) return; $("#ghMsg").textContent = t; $("#ghMsg").className = "small " + (bad ? "err" : "muted"); };
   msg(Sync.connected() ? `Connected to ${c.owner}/${c.repo}.` : "Not connected. Writings are saved in this browser only.");
   $("#ghSave").onclick = async () => {
     const tok = $("#ghToken").value.trim();
