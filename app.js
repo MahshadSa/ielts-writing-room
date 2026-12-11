@@ -158,7 +158,7 @@ function viewToday(app) {
       ${heatmap()}
       <div class="muted small">Minutes of active writing per day. Darker is more.</div>
     </div>
-    ${drafts.length > 1 ? `<div class="card" style="min-width:260px"><h3>Other unfinished</h3>` + drafts.slice(1).map(w => `<div class="small"><a href="#write/${w.id}">Task ${w.task}: ${esc((w.prompt || "Untitled").slice(0, 50))}...</a></div>`).join("") + `</div>` : ""}
+    ${drafts.length > 1 ? `<div class="card" style="min-width:260px"><h3>Other unfinished</h3>` + drafts.slice(1).map(w => `<div class="small"><a href="#write/${esc(w.id)}">Task ${w.task}: ${esc((w.prompt || "Untitled").slice(0, 50))}...</a></div>`).join("") + `</div>` : ""}
   </div>
   ${withCard ? studyCardHtml(firstMark(withCard), withCard, true) : `<div class="card muted">Your latest study card appears here after your first marked writing.</div>`}`;
   $("#next").onclick = ns.go;
@@ -306,7 +306,7 @@ function viewWrite(app, id) {
       const byBook = {}; avail.forEach(it => (byBook[it.book] = byBook[it.book] || []).push(it.test));
       const used = new Set(S.writings.filter(x => x.id !== w.id).map(x => x.camId));
       h = `<div class="row" style="gap:10px"><div class="field"><label>Book</label><input id="book" type="number" min="1" max="20" value="${esc(w.book)}" placeholder="11-19" style="width:80px"></div><div class="field"><label>Test</label><input id="test" type="number" min="1" max="4" value="${esc(w.test)}" style="width:80px"></div></div>
-      ${avail.length ? `<div class="field small"><label>In your prompt bank</label>${Object.keys(byBook).sort((a, b) => a - b).map(b => `<div style="margin-bottom:4px">Book ${b}: ${byBook[b].sort().map(t => { const it = camFind(b, t, task); return `<button class="small camPick" data-id="${it.id}" style="padding:2px 9px;margin:0 2px 2px 0${used.has(it.id) ? ";opacity:.55" : ""}" title="${used.has(it.id) ? "already written" : ""}">Test ${t}</button>`; }).join("")}</div>`).join("")}<span class="muted">Faded tests are ones you've already written.</span></div>`
+      ${avail.length ? `<div class="field small"><label>In your prompt bank</label>${Object.keys(byBook).sort((a, b) => a - b).map(b => `<div style="margin-bottom:4px">Book ${b}: ${byBook[b].sort().map(t => { const it = camFind(b, t, task); return `<button class="small camPick" data-id="${esc(it.id)}" style="padding:2px 9px;margin:0 2px 2px 0${used.has(it.id) ? ";opacity:.55" : ""}" title="${used.has(it.id) ? "already written" : ""}">Test ${t}</button>`; }).join("")}</div>`).join("")}<span class="muted">Faded tests are ones you've already written.</span></div>`
         : `<div class="muted small field">${CAM.items.length ? "No Task " + task + " prompts in your bank yet." : "Your Cambridge prompt bank loads from your private data repo once this device is connected (Settings)."} You can also type the prompt${task === 1 ? " and add a photo of the chart" : ""}.</div>`}`;
     }
     if (s === "bank") h = `<div class="field"><label>Pick a prompt</label><select id="bank" style="width:100%"><option value="">Choose</option>${bankList.map(b => `<option value="${b.id}">${esc((types[b.type] || b.type) + " / " + b.topic + ": " + b.text.slice(0, 60))}...</option>`).join("")}</select></div><div class="field"><button id="surprise" class="accent">Surprise me</button> <span class="muted small">avoids topics you used recently</span></div>`;
@@ -345,9 +345,9 @@ function viewWrite(app, id) {
     const b = w.source === "bank" && bankList.find(x => x.id === w.bankId);
     if (b && b.chart) h += chartSvg(b.chart);
     const ci = w.source === "cambridge" && w.camId && camById(w.camId);
-    if (ci && camImg(ci)) h += `<img src="${camImg(ci)}" alt="Task 1 figure">`;
+    if (ci && camImg(ci)) h += `<img src="${esc(camImg(ci))}" alt="Task 1 figure">`;
     if (w.cite && w.source === "cambridge") h += `<div class="muted small" style="margin-top:6px">Source: ${esc(w.cite)}</div>`;
-    if (w.image) h += `<img src="${w.image}" alt="chart photo">`;
+    if (w.image) h += `<img src="${esc(w.image)}" alt="chart photo">`;
     $("#chart").innerHTML = h;
   }
   renderSrc(); renderChart();
@@ -582,7 +582,7 @@ function studyCardHtml(p, w, showFrom) {
   const tu = topicUnits(w), ku = w && window.TASK_UNITS && TASK_UNITS[w.task];
   const topicHtml = tu ? [...(tu.vocabulary || []).map(n => unitLine("vocabulary", n)), ...(tu.collocations || []).map(n => unitLine("collocations", n))].join("") : "";
   const taskHtml = ku ? [...ku.grammar.map(n => unitLine("grammar", n)), ...ku.vocabulary.map(n => unitLine("vocabulary", n))].join("") : "";
-  return `<div class="card"><h2>Study card ${w && showFrom ? `<span class="muted small">from <a href="#mark/${w.id}">Task ${w.task}${w.topic ? ", " + esc(w.topic) : ""}</a></span>` : ""}</h2>
+  return `<div class="card"><h2>Study card ${w && showFrom ? `<span class="muted small">from <a href="#mark/${esc(w.id)}">Task ${w.task}${w.topic ? ", " + esc(w.topic) : ""}</a></span>` : ""}</h2>
     <div class="row">
       <div class="grow">${f.fix ? `<h3>Focus fix for your next task</h3><p><b>${esc(f.fix)}</b></p>` : ""}
         ${f.look_up ? `<h3>Look up</h3><p>${esc(f.look_up)}${f.books ? `<br><span class="muted small">${esc(f.books)}</span>` : ""}</p>` : ""}
@@ -612,7 +612,7 @@ function viewMark(app, id) {
 
   let left = `<div class="card"><h2>Your ${w.task === 1 ? "report" : "essay"}, v${vi + 1} <span class="muted small">${words(v.text)} words</span></h2>
     <div class="prompt-text small" style="margin-bottom:12px">${esc(w.prompt)}${w.cite ? `<div class="muted" style="margin-top:6px">Source: ${esc(w.cite)}</div>` : ""}</div>
-    ${figOf(w) ? `<img src="${figOf(w)}" alt="Task 1 figure" style="max-width:100%;border:1px solid var(--s200);border-radius:6px;margin-bottom:12px">` : ""}
+    ${figOf(w) ? `<img src="${esc(figOf(w))}" alt="Task 1 figure" style="max-width:100%;border:1px solid var(--s200);border-radius:6px;margin-bottom:12px">` : ""}
     <div class="essay-view" id="essay">${highlight(v.text, fixesToShow)}</div></div>`;
   if (isRecheck) left += `<div class="card"><h2>Changes v${vi} to v${vi + 1}</h2><div class="essay-view diff">${wordDiff(w.versions[vi - 1].text, v.text)}</div></div>`;
 
@@ -657,7 +657,7 @@ function viewMark(app, id) {
   app.innerHTML = `<h1>Mark and revise <span class="pill">Task ${w.task}</span> ${w.type ? `<span class="pill sage">${esc((w.task === 1 ? TYPES1 : TYPES2)[w.type] || w.type)}</span>` : ""}</h1>
     ${vTabs}<div class="row"><div class="grow">${left}</div><div class="grow">${right}</div></div>${below}`;
 
-  $$(".tabs button").forEach(b => b.onclick = () => { location.hash = `mark/${w.id}/${b.dataset.vi}`; });
+  $$(".tabs button").forEach(b => b.onclick = () => { location.hash = `mark/${esc(w.id)}/${b.dataset.vi}`; });
   if ($("#cpFig")) $("#cpFig").onclick = async () => {
     try { const blob = await (await fetch(figOf(w))).blob(); const png = blob.type === "image/png" ? blob : await toPng(blob); await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); toast("Figure copied. Paste it into Claude with the prompt."); }
     catch (e) { toast("Your browser blocked copying the image. Right-click the figure and copy it."); }
@@ -702,7 +702,7 @@ function viewLibrary(app) {
     <input id="fQ" placeholder="Search topic or prompt" value="${esc(f.q)}">
   </div>
   <table class="lib"><tr><th>Date</th><th>Task</th><th>Type / topic</th><th>Prompt</th><th>Words</th><th>Versions</th><th>Band</th></tr>
-  ${list.map(w => { const fm = firstMark(w), lm = lastMark(w); const b = o => o && o.overall ? (o.overall.low == o.overall.high ? o.overall.low : o.overall.low + "-" + o.overall.high) : ""; return `<tr data-id="${w.id}" data-m="${fm ? 1 : 0}"><td>${fmtDate(w.createdAt)}</td><td>${w.task}</td><td class="small">${esc(allTypes[w.type] || "")}<br><span class="muted">${esc(w.topic)}</span></td><td class="small">${esc((w.prompt || "").slice(0, 90))}</td><td>${words(latest(w).text)}</td><td>${w.versions.length}</td><td>${fm ? `<b>${b(fm)}</b>${lm !== fm ? ` &rarr; <b>${b(lm)}</b>` : ""}` : '<span class="muted">draft</span>'}</td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">Nothing yet.</td></tr>`}
+  ${list.map(w => { const fm = firstMark(w), lm = lastMark(w); const b = o => o && o.overall ? (o.overall.low == o.overall.high ? o.overall.low : o.overall.low + "-" + o.overall.high) : ""; return `<tr data-id="${esc(w.id)}" data-m="${fm ? 1 : 0}"><td>${fmtDate(w.createdAt)}</td><td>${w.task}</td><td class="small">${esc(allTypes[w.type] || "")}<br><span class="muted">${esc(w.topic)}</span></td><td class="small">${esc((w.prompt || "").slice(0, 90))}</td><td>${words(latest(w).text)}</td><td>${w.versions.length}</td><td>${fm ? `<b>${b(fm)}</b>${lm !== fm ? ` &rarr; <b>${b(lm)}</b>` : ""}` : '<span class="muted">draft</span>'}</td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">Nothing yet.</td></tr>`}
   </table></div>`;
   $("#fTask").value = f.task; $("#fType").value = f.type;
   $("#fTask").onchange = e => { f.task = e.target.value; viewLibrary(app); };

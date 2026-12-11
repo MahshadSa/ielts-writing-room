@@ -101,11 +101,14 @@ npx http-server .
 | `books.js` | contents of Cambridge Grammar for IELTS, Cambridge Vocabulary for IELTS and English Collocations in Use (Intermediate), plus topic and task maps to units |
 | `docs/` | screenshots |
 
-## Privacy notes
+## Privacy and security
 
-- The app sends nothing anywhere except to `api.github.com`, with your token, for your data repo.
+- The app loads no third-party scripts, fonts or trackers. A Content Security Policy only lets it talk to `api.github.com`, so even a bug could not send data anywhere else.
 - Marking happens in your own Claude chat; the app only copies text to your clipboard.
-- `settings.json` and backups never contain the token.
+- The token is a fine-grained token limited to `ielts-writing-data`, Contents only. It is stored in the browser on each device and never written to the repo, `settings.json` or backups.
+- **Keep this GitHub Pages site the only one under your account,** or give other sites a custom domain: every project page under `<user>.github.io` shares one browser storage area, so another site there could read the token.
+- Lost a device or the token? Revoke it in [GitHub settings](https://github.com/settings/personal-access-tokens) and make a new one. Nothing is lost.
+- Deleted writings disappear from the repo but stay in its git history, like any git repo.
 
 ## Not in this version
 

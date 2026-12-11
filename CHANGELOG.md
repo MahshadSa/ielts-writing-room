@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.1 (2026-12-11)
+- Content Security Policy (only api.github.com allowed), no-referrer, stricter escaping of image sources and ids.
+
 ## 1.5.0 (2026-12-11)
 - Today: one big "next step" button (continue draft, finish rewrite, revise, or start a task with the prompt already picked), focus fix shown, warm-up card with your top 5 Error Log patterns.
 - Writing room: Focus mode (starts with the timer, Esc to leave), time and word progress bars with halfway and 5-minute colour cues, words-to-go count, focus fix reminder, list of fixes to make in a rewrite.
