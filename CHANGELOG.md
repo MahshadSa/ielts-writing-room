@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.1 (2026-12-11)
+- Error Log rows shown as a table, with Copy rows for Obsidian (pastes under your existing table) and Copy as new Obsidian table.
+
 ## 1.4.0 (2026-12-11)
 - Starter bank grown to 45 Task 1 and 65 Task 2 prompts. New figure types: maps (before/after) and combined charts; more processes, including cycles.
 

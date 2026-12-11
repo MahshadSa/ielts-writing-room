@@ -535,7 +535,8 @@ function studyCardHtml(p, w, showFrom) {
         ${taskHtml ? `<h3 style="margin-top:12px">Always useful for Task ${w.task}</h3>${taskHtml}` : ""}</div>
     </div></div>`;
 }
-function errorLogRows(rows, date) { return (rows || []).map(r => `| ${date} | ${r.skill || ""} | ${r.wrote || ""} | ${r.better || ""} | ${r.tag || ""} |`).join("\n"); }
+const mdCell = x => String(x || "").replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+function errorLogRows(rows, date) { return (rows || []).map(r => `| ${date} | ${mdCell(r.skill)} | ${mdCell(r.wrote)} | ${mdCell(r.better)} | ${mdCell(r.tag)} |`).join("\n"); }
 function errorLogTsv(rows, date) { return (rows || []).map(r => [date, r.skill, r.wrote, r.better, r.tag].map(x => String(x || "").replace(/\t|\n/g, " ")).join("\t")).join("\n"); }
 
 function viewMark(app, id) {
@@ -584,9 +585,13 @@ function viewMark(app, id) {
   }
 
   const firstParsed = !isRecheck && parsed;
+  const elRows = (parsed && parsed.error_log) || [], elDate = dayKey(new Date(v.createdAt));
   const below = firstParsed ? studyCardHtml(parsed, w) + `<div class="card"><h2>Error Log rows <span class="muted small">new patterns only</span></h2>
-      <pre class="small" style="white-space:pre-wrap;background:var(--s50);padding:10px;border-radius:6px">| Date | Skill | What I wrote | Better version | Pattern tag |\n${esc(errorLogRows(parsed.error_log, dayKey(new Date(v.createdAt))))}</pre>
-      <button id="cpLog">Copy as table rows</button> <button id="cpTsv">Copy for a spreadsheet</button></div>` : "";
+      ${elRows.length ? `<div style="overflow-x:auto"><table class="lib errlog"><tr><th>Date</th><th>Skill</th><th>What I wrote</th><th>Better version</th><th>Pattern tag</th></tr>
+      ${elRows.map(r => `<tr><td style="white-space:nowrap">${esc(elDate)}</td><td style="white-space:nowrap">${esc(r.skill)}</td><td>${esc(r.wrote)}</td><td>${esc(r.better)}</td><td><span class="pill mauve">${esc(r.tag)}</span></td></tr>`).join("")}</table></div>
+      <p style="margin-top:12px"><button class="primary" id="cpLog">Copy rows for Obsidian</button> <button id="cpLogH">Copy as new Obsidian table</button> <button id="cpTsv">Copy for a spreadsheet</button></p>
+      <p class="muted small">"Copy rows" pastes straight under the existing table in your Error Log note. "New table" includes the header.</p>`
+      : `<p class="muted">No new error patterns this time.</p>`}</div>` : "";
 
   app.innerHTML = `<h1>Mark and revise <span class="pill">Task ${w.task}</span> ${w.type ? `<span class="pill sage">${esc((w.task === 1 ? TYPES1 : TYPES2)[w.type] || w.type)}</span>` : ""}</h1>
     ${vTabs}<div class="row"><div class="grow">${left}</div><div class="grow">${right}</div></div>${below}`;
@@ -615,7 +620,11 @@ function viewMark(app, id) {
   };
   $$(".fixcard").forEach(c => c.onclick = () => { const m = $(`mark.fix[data-n="${c.dataset.n}"]`); if (!m) return toast("That quote was not found in the text"); m.scrollIntoView({ behavior: "smooth", block: "center" }); m.classList.add("flash"); setTimeout(() => m.classList.remove("flash"), 1200); });
   $$("mark.fix").forEach(m => m.onclick = () => { const c = $(`.fixcard[data-n="${m.dataset.n}"]`); if (c) c.scrollIntoView({ behavior: "smooth", block: "center" }); });
-  if ($("#cpLog")) { const d = dayKey(new Date(v.createdAt)); $("#cpLog").onclick = () => copy(errorLogRows(parsed.error_log, d)); $("#cpTsv").onclick = () => copy(errorLogTsv(parsed.error_log, d)); }
+  if ($("#cpLog")) {
+    $("#cpLog").onclick = () => copy(errorLogRows(elRows, elDate));
+    $("#cpLogH").onclick = () => copy("| Date | Skill | What I wrote | Better version | Pattern tag |\n| --- | --- | --- | --- | --- |\n" + errorLogRows(elRows, elDate));
+    $("#cpTsv").onclick = () => copy(errorLogTsv(elRows, elDate));
+  }
 }
 
 // ---------- Library ----------

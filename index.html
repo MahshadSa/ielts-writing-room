@@ -67,7 +67,7 @@ mark.fix.flash { background: #e9c9e3; }
 .diff ins { background: #dcfce7; text-decoration: none; } .diff del { background: #fee2e2; }
 .landed-yes { color: var(--sage-d); font-weight: 700; } .landed-partly { color: var(--warn); font-weight: 700; } .landed-no { color: var(--bad); font-weight: 700; }
 .steps { counter-reset: s; } .steps > .card { position: relative; }
-table.lib { width: 100%; border-collapse: collapse; } table.lib td, table.lib th { padding: 8px; border-bottom: 1px solid var(--s200); text-align: left; } table.lib tr:hover td { background: var(--s50); cursor: pointer; }
+table.lib { width: 100%; border-collapse: collapse; } table.lib td, table.lib th { padding: 8px; border-bottom: 1px solid var(--s200); text-align: left; } table.lib tr:hover td { background: var(--s50); cursor: pointer; } table.errlog tr:hover td { cursor: default; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--s900); color: #fff; padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
 .toast.show { opacity: 1; }
 .err { color: var(--bad); white-space: pre-wrap; }
